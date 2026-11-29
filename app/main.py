@@ -35,6 +35,15 @@ def crear_app(ruta_db=None) -> FastAPI:
     inicializar(c)
     c.close()
     _rutas(app)
+
+    @app.middleware("http")
+    async def sin_cache_vieja(request, call_next):
+        # La app (html/css/js) siempre se revalida para que las actualizaciones lleguen al momento.
+        r = await call_next(request)
+        if not request.url.path.startswith("/api/") and "cache-control" not in r.headers:
+            r.headers["Cache-Control"] = "no-cache"
+        return r
+
     if WEB.exists():
         app.mount("/", StaticFiles(directory=WEB, html=True), name="web")
     return app
