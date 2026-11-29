@@ -97,6 +97,10 @@ La base local va en `%LOCALAPPDATA%\QuiniPro\quiniela.db` (fuera de OneDrive a p
 - El Docker Manager de Hostinger **no construye imágenes** desde `build:`; por eso el compose usa una imagen
   base y baja el código al arrancar.
 - Al copiar archivos a la laptop del dueño, verificar con md5 (una copia llegó vieja una vez).
+- En Android la barra de scroll de la ventana no se oculta con CSS: el scroll vive en `body`
+  (`html{overflow:hidden}`), y el JS usa `document.body.scrollTop`, no `window.scrollY`.
+- El servidor manda `Cache-Control: no-cache` a html/css/js y el service worker pide con `cache:'no-cache'`,
+  para que las actualizaciones lleguen al abrir la app.
 - Probar la UI con Playwright + Chrome en el contenedor; las fuentes y escudos externos no cargan ahí (normal).
 
 ## 7. Diseño (sistema visual)
