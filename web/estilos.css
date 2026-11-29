@@ -8,7 +8,9 @@
 *{box-sizing:border-box;scrollbar-width:none;-ms-overflow-style:none}
 *::-webkit-scrollbar{display:none;width:0;height:0}
 html,body{margin:0;background:var(--fondo);color:var(--texto);font-family:Inter,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
-body{min-height:100vh;min-height:100dvh}
+/* El scroll vive en body (no en la ventana) para poder ocultar la barra también en Android */
+html{height:100%;overflow:hidden}
+body{height:100%;overflow-x:hidden;overflow-y:auto;-webkit-overflow-scrolling:touch}
 a{color:var(--lima);text-decoration:none}
 button{font-family:inherit;color:inherit}
 input{font-family:inherit}

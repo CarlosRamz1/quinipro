@@ -133,13 +133,13 @@ const IC = {
 // ------------------------------------------------------------------ armazón
 
 function pintar(html, { nav = true, mantener = false } = {}) {
-  const y = window.scrollY;
+  const y = document.body.scrollTop;
   $app.innerHTML = html;
   $app.classList.toggle('sin-nav', !nav);
   $app.onclick = null; $app.oninput = null; $app.onchange = null; $app.onsubmit = null;
   $nav.hidden = !nav;
   if (nav) pintarNav();
-  window.scrollTo(0, mantener ? y : 0);  // al refrescar la misma pantalla no se pierde el lugar
+  document.body.scrollTop = mantener ? y : 0;  // al refrescar la misma pantalla no se pierde el lugar
 }
 
 function pintarNav() {
@@ -452,7 +452,7 @@ async function vistaTabla(qid) {
   await contextoQuiniela(qid);
   const pintarTabla = async (arriba) => {
     const t = await api(`/quinielas/${qid}/tabla`);
-    const y = window.scrollY;
+    const y = document.body.scrollTop;
     const f = t.filas, yo = f.find((x) => x.es_yo);
     const podio = f.length >= 3 ? `<section class="podio" aria-label="Podio">
         ${[f[1], f[0], f[2]].map((x, i) => `<div class="${i === 1 ? 'uno' : ''}"><span class="avatar ch" style="${i === 1 ? 'width:52px;height:52px;border:2px solid var(--lima);color:var(--texto)' : 'width:44px;height:44px'}">${esc(ini(x.nombre))}</span>
@@ -466,7 +466,7 @@ async function vistaTabla(qid) {
         <ol class="lista" id="lista" aria-label="Posiciones">${lista.map(filaPos).join('')}</ol>
         <p class="nota">Empate en puntos: desempata el marcador del partido estelar.</p></div>
       ${yo ? `<a class="mi-lugar" href="#/q/${qid}" aria-label="Tu lugar">${filaPos(yo).replace('<li', '<div').replace('</li>', '</div>')}</a>` : ''}`);
-    if (!arriba) window.scrollTo(0, y);
+    if (!arriba) document.body.scrollTop = y;
     $app.oninput = (e) => {
       if (e.target.id !== 'b') return;
       const v = e.target.value.trim().toLowerCase();
