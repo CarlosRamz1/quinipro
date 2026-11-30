@@ -47,3 +47,5 @@
 
 ## Dinero
 - La app **no cobra ni guarda dinero**. Solo muestra quién ya pagó (✅ / ⏳), marcado por el admin.
+- La **entrada** y el **pozo** (entrada × los que ya pagaron) son solo informativos, según lo que marque el admin.
+  El admin decide si el pozo se muestra a todos.

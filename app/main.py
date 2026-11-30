@@ -112,6 +112,18 @@ def _bitacora(conn, grupo_id, actor_id, accion, objetivo_id=None, detalle=None):
                  (grupo_id, actor_id, accion, objetivo_id, detalle))
 
 
+def _pozo(conn, q, ver_siempre: bool = False):
+    """Entrada y pozo informativos (la app no maneja dinero): cuota × participantes marcados como pagados."""
+    if not q["cuota"]:
+        return None
+    pagados, total = conn.execute("SELECT COALESCE(SUM(pagado),0), COUNT(*) FROM participaciones WHERE quiniela_id=?",
+                                  (q["id"],)).fetchone()
+    d = {"cuota": q["cuota"], "mostrar_pozo": bool(q["mostrar_pozo"])}
+    if q["mostrar_pozo"] or ver_siempre:
+        d.update(pagados=pagados, participantes=total, total=q["cuota"] * pagados)
+    return d
+
+
 def _asegurar_participacion(conn, qid: int, uid: int):
     conn.execute("INSERT OR IGNORE INTO participaciones (quiniela_id, usuario_id) VALUES (?,?)", (qid, uid))
 
@@ -167,6 +179,13 @@ class NuevaQuiniela(BaseModel):
     partidos: list[int] = Field(min_length=1, max_length=20)
     estelar: int
     cuota_texto: Optional[str] = Field(None, max_length=30)
+    cuota: Optional[int] = Field(None, ge=0, le=1_000_000)
+    mostrar_pozo: bool = True
+
+
+class Cuota(BaseModel):
+    cuota: Optional[int] = Field(None, ge=0, le=1_000_000)
+    mostrar_pozo: bool = True
 
 
 class Pick(BaseModel):
@@ -229,12 +248,14 @@ def _rutas(app: FastAPI):
         if not g:
             raise HTTPException(404, "Ese enlace de invitación ya no es válido.")
         n = conn.execute("SELECT COUNT(*) FROM miembros WHERE grupo_id=?", (g["id"],)).fetchone()[0]
-        q = conn.execute("""SELECT q.nombre, COUNT(qp.partido_id) FROM quinielas q
-                            LEFT JOIN quiniela_partidos qp ON qp.quiniela_id=q.id
-                            WHERE q.grupo_id=? AND q.estado!='cerrada' GROUP BY q.id ORDER BY q.id DESC LIMIT 1""",
-                         (g["id"],)).fetchone()
-        return {"grupo": g["nombre"], "participantes": n,
-                "quiniela": {"nombre": q[0], "partidos": q[1]} if q else None}
+        qs = []
+        for q in conn.execute("""SELECT q.*, COUNT(qp.partido_id) AS n FROM quinielas q
+                                 LEFT JOIN quiniela_partidos qp ON qp.quiniela_id=q.id
+                                 WHERE q.grupo_id=? AND q.estado!='cerrada' GROUP BY q.id ORDER BY q.id DESC""",
+                              (g["id"],)).fetchall():
+            qs.append({"nombre": q["nombre"], "partidos": q["n"], "pozo": _pozo(conn, q)})
+        return {"grupo": g["nombre"], "participantes": n, "quinielas": qs,
+                "quiniela": {"nombre": qs[0]["nombre"], "partidos": qs[0]["partidos"]} if qs else None}
 
     @app.get("/api/yo")
     def yo(conn=Depends(db), u=Depends(usuario)):
@@ -291,7 +312,7 @@ def _rutas(app: FastAPI):
             raise HTTPException(404, "Ese grupo no existe.")
         es_admin = rol in ADMINS or bool(u["es_superadmin"])
         quinielas = [dict(r) for r in conn.execute(
-            """SELECT q.id, q.nombre, q.tipo, q.estado, q.cuota_texto, COUNT(qp.partido_id) AS partidos
+            """SELECT q.id, q.nombre, q.tipo, q.estado, q.cuota_texto, q.cuota, q.mostrar_pozo, COUNT(qp.partido_id) AS partidos
                FROM quinielas q LEFT JOIN quiniela_partidos qp ON qp.quiniela_id=q.id
                WHERE q.grupo_id=? GROUP BY q.id ORDER BY q.id DESC""", (gid,))]
         return {"id": gid, "nombre": g["nombre"], "rol": rol, "es_admin": es_admin,
@@ -450,8 +471,13 @@ def _rutas(app: FastAPI):
         if any(_ya_empezo(p, ahora) for p in filas):
             raise HTTPException(422, "Solo se pueden elegir partidos que no han empezado.")
         orden = {p["id"]: p["inicio_utc"] for p in filas}
-        qid = conn.execute("INSERT INTO quinielas (grupo_id, nombre, tipo, cuota_texto) VALUES (?,?,?,?)",
-                           (gid, datos.nombre.strip(), datos.tipo, datos.cuota_texto)).lastrowid
+        cuota = datos.cuota
+        if cuota is None and datos.cuota_texto:
+            num = "".join(c for c in datos.cuota_texto if c.isdigit())
+            cuota = int(num) if num else None
+        qid = conn.execute("""INSERT INTO quinielas (grupo_id, nombre, tipo, cuota_texto, cuota, mostrar_pozo)
+                              VALUES (?,?,?,?,?,?)""", (gid, datos.nombre.strip(), datos.tipo, datos.cuota_texto,
+                                                         cuota or None, int(datos.mostrar_pozo))).lastrowid
         for i, pid in enumerate(sorted(ids, key=lambda x: orden[x])):
             conn.execute("INSERT INTO quiniela_partidos (quiniela_id, partido_id, es_estelar, orden) VALUES (?,?,?,?)",
                          (qid, pid, int(pid == datos.estelar), i))
@@ -486,12 +512,22 @@ def _rutas(app: FastAPI):
         part = conn.execute("SELECT pagado FROM participaciones WHERE quiniela_id=? AND usuario_id=?",
                             (qid, u["id"])).fetchone()
         return {"id": qid, "nombre": q["nombre"], "tipo": q["tipo"], "estado": q["estado"],
-                "cuota_texto": q["cuota_texto"], "grupo": {"id": q["grupo_id"], "nombre": g["nombre"]},
+                "cuota_texto": q["cuota_texto"], "pozo": _pozo(conn, q, rol in ADMINS or bool(u["es_superadmin"])),
+                "grupo": {"id": q["grupo_id"], "nombre": g["nombre"]},
                 "rol": rol, "es_admin": rol in ADMINS or bool(u["es_superadmin"]),
                 "partidos": partidos, "llenos": len([p for p in partidos if p["mi_pick"]]),
                 "mi_desempate": dict(des) if des else None,
                 "desempate_editable": bool(estelar and estelar["editable"]),
                 "pagado": bool(part and part[0]), "ahora_utc": a_iso(ahora)}
+
+    @app.put("/api/quinielas/{qid}/cuota")
+    def cambiar_cuota(qid: int, datos: Cuota, conn=Depends(db), u=Depends(usuario)):
+        q = _quiniela(conn, qid)
+        _exigir_admin(conn, q["grupo_id"], u)
+        conn.execute("UPDATE quinielas SET cuota=?, mostrar_pozo=? WHERE id=?",
+                     (datos.cuota or None, int(datos.mostrar_pozo), qid))
+        _bitacora(conn, q["grupo_id"], u["id"], "cambiar_cuota", qid, str(datos.cuota or ""))
+        return {"ok": True}
 
     @app.delete("/api/quinielas/{qid}")
     def borrar_quiniela(qid: int, conn=Depends(db), u=Depends(usuario)):
@@ -564,7 +600,8 @@ def _rutas(app: FastAPI):
         estados = [r[0] for r in conn.execute(
             """SELECT p.estado FROM quiniela_partidos qp JOIN partidos p ON p.id=qp.partido_id
                WHERE qp.quiniela_id=?""", (qid,))]
-        return {"quiniela": {"id": qid, "nombre": q["nombre"], "estado": q["estado"]},
+        es_admin = _rol(conn, q["grupo_id"], u) in ADMINS or bool(u["es_superadmin"])
+        return {"quiniela": {"id": qid, "nombre": q["nombre"], "estado": q["estado"]}, "pozo": _pozo(conn, q, es_admin),
                 "terminados": sum(e == "final" for e in estados), "en_juego": sum(e == "en_juego" for e in estados),
                 "total": len(estados), "provisional": any(f["provisional"] for f in filas) if filas else True,
                 "filas": filas}

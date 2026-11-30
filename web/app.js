@@ -49,10 +49,20 @@ async function api(ruta, { metodo = 'GET', datos } = {}) {
 
 function guardarToken(t) { if (t) { S.token = t; localStorage.setItem('qp_token', t); } }
 
-async function copiar(texto, titulo) {
+const pesos = (n) => '$' + Number(n).toLocaleString('es-MX');
+// Línea de entrada y pozo (informativo; la app no maneja dinero)
+function lineaPozo(pz, { corta = false } = {}) {
+  if (!pz) return '';
+  const total = pz.total != null ? `<span>Pozo <b style="color:var(--lima);font-family:'Space Grotesk',sans-serif;font-size:16px">${pesos(pz.total)}</b></span>` : '';
+  const pag = pz.total != null && !corta ? `<small style="color:var(--gris)">${pz.pagados} de ${pz.participantes} ya pagaron · según pagos marcados</small>` : '';
+  return `<div class="tarjeta" style="padding:12px 14px;gap:4px"><div style="display:flex;justify-content:space-between;align-items:center;gap:12px;font-size:14px;color:var(--suave)">
+    <span>Entrada <b style="color:var(--texto)">${pesos(pz.cuota)}</b></span>${total}</div>${pag}</div>`;
+}
+
+async function copiar(texto, titulo, mensaje) {
   try {
-    if (navigator.share && /Android|iPhone|iPad/i.test(navigator.userAgent)) { await navigator.share({ title: titulo, text: titulo, url: texto }); return; }
-    await navigator.clipboard.writeText(texto);
+    if (navigator.share && /Android|iPhone|iPad/i.test(navigator.userAgent)) { await navigator.share({ title: titulo, text: mensaje || titulo, url: texto }); return; }
+    await navigator.clipboard.writeText(mensaje ? `${mensaje}\n${texto}` : texto);
     aviso('Copiado. Pégalo en WhatsApp.');
   } catch (_) { aviso(texto); }
 }
@@ -280,8 +290,11 @@ async function vistaUnirse(codigo) {
     <div style="display:flex;flex-direction:column;gap:10px">
       <span style="font-size:14px;color:var(--gris)">Te invitaron a</span>
       <h1 style="margin:0;font:700 36px/1.05 'Space Grotesk',sans-serif;letter-spacing:-.02em">${esc(inv.grupo)}</h1>
-      <div style="display:flex;gap:8px;flex-wrap:wrap"><span class="chip">${inv.participantes} participantes</span>
-      ${inv.quiniela ? `<span class="chip">${esc(inv.quiniela.nombre)} · ${inv.quiniela.partidos} partidos</span>` : ''}</div></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><span class="chip">${inv.participantes} participantes</span></div></div>
+    ${(inv.quinielas || []).length ? `<div style="display:flex;flex-direction:column;gap:8px">${inv.quinielas.map((q) => `<div class="tarjeta" style="padding:12px 14px;gap:6px">
+        <div style="display:flex;justify-content:space-between;gap:12px"><b style="font-size:15px">${esc(q.nombre)}</b><span style="font-size:13px;color:var(--gris);white-space:nowrap">${q.partidos} partidos</span></div>
+        ${q.pozo ? `<div style="display:flex;justify-content:space-between;gap:12px;font-size:14px;color:var(--suave)"><span>Entrada <b style="color:var(--texto)">${pesos(q.pozo.cuota)}</b></span>
+          ${q.pozo.total != null ? `<span>Pozo actual <b style="color:var(--lima);font-family:'Space Grotesk',sans-serif">${pesos(q.pozo.total)}</b></span>` : ''}</div>` : ''}</div>`).join('')}</div>` : ''}
     <form id="f" style="display:flex;flex-direction:column;gap:16px">
       ${S.yo ? `<p style="margin:0;color:var(--suave)">Entrarás como <b>${esc(S.yo.nombre)}</b>.</p>` : `<div class="campo">
         <label for="nombre">Tu nombre</label>
@@ -407,7 +420,7 @@ function pintarJornada(arriba) {
         <button class="boton sec" type="button" data-acc="instalar-despues" style="min-height:44px">Ahora no</button></div></section>` : '';
 
   pintar(cabecera(q.nombre, esc(ligas), { grupo: q.grupo.nombre }) + `<div class="cuerpo">
-    ${instalar}${banner}
+    ${instalar}${banner}${lineaPozo(q.pozo)}
     <div class="progreso"><div class="t"><span style="color:var(--gris)">Tu quiniela</span><b>${llenos} de ${q.partidos.length} llenos</b></div>
       <div class="barra"><div style="width:${pct}%"></div></div></div>
     ${completa}${estelarHTML}${tarjetas}
@@ -479,7 +492,7 @@ async function vistaTabla(qid) {
     const estado = t.quiniela.estado === 'cerrada' ? 'final' : 'provisional';
     pintar(cabecera('Tabla', `${f.length} participantes · ${t.terminados} de ${t.total} terminados · ${estado}`,
       { grupo: S.ctx.grupo, avatar: false, extra: t.en_juego ? `<span class="envivo" style="margin-top:28px">${t.en_juego} EN VIVO</span>` : '' }) + `
-      <div class="cuerpo" style="padding-bottom:${yo ? 80 : 0}px">${podio}
+      <div class="cuerpo" style="padding-bottom:${yo ? 80 : 0}px">${lineaPozo(t.pozo, { corta: true })}${podio}
         ${f.length > 8 ? `<div class="buscar">${IC.lupa}<label class="oculto" for="b">Buscar participante</label><input id="b" type="search" placeholder="Buscar entre ${f.length}"></div>` : ''}
         <ol class="lista" id="lista" aria-label="Posiciones">${lista.map(filaPos).join('')}</ol>
         <p class="nota">Empate en puntos: desempata el marcador del partido estelar.</p></div>
@@ -574,9 +587,16 @@ async function vistaAdmin(gid, qidSel) {
         ${g.quinielas.map((x) => `<a class="chip" href="#/g/${gid}/admin/${x.id}" style="min-height:40px;display:inline-flex;align-items:center;border:1px solid ${x.id === q.id ? 'var(--lima)' : 'var(--linea2)'};color:${x.id === q.id ? 'var(--lima)' : 'var(--suave)'}">${esc(x.nombre)}${x.estado === 'cerrada' ? ' · terminada' : ''}</a>`).join('')}</div>` : ''}
       <div class="botones"><a class="boton sec" href="#/g/${gid}/miembros">Miembros y roles (${g.miembros})</a>
         ${S.yo.es_superadmin ? `<a class="boton sec" href="#/super">Panel súper admin</a>` : ''}</div>
-      ${q ? `<section aria-label="Pagos" style="display:flex;flex-direction:column;gap:10px">
+      ${q ? `<section class="tarjeta" aria-label="Entrada y pozo" style="padding:14px">
+        <div class="campo" style="margin:0"><label for="cuota">Entrada por persona (pesos, solo informativa)</label>
+          <div style="display:flex;gap:8px"><input id="cuota" type="number" inputmode="numeric" min="0" max="1000000" placeholder="Ej. 50" value="${q.cuota ?? ''}" style="flex:1">
+          <button class="boton sec" type="button" data-acc="cuota" style="width:auto;padding:0 18px">Guardar</button></div></div>
+        <div style="display:flex;align-items:center;gap:12px;min-height:44px"><span style="flex:1;font-size:14px;color:var(--suave)">Mostrar el pozo a todos<br><small style="color:var(--gris)">Entrada × los que ya pagaron. Se ve en la invitación, la Jornada y la Tabla.</small></span>
+          <button class="switch" type="button" data-acc="pozo" aria-pressed="${!!q.mostrar_pozo}" aria-label="Mostrar el pozo a todos"><span></span></button></div>
+      </section>
+      <section aria-label="Pagos" style="display:flex;flex-direction:column;gap:10px">
         <div style="display:flex;justify-content:space-between;align-items:flex-end"><div style="display:flex;flex-direction:column;gap:2px">
-          <span class="titulo-sec" style="margin:0">Quién ya pagó</span><span style="font-size:12px;color:var(--gris)">${q.cuota_texto ? `Cuota acordada: ${esc(q.cuota_texto)} · ` : ''}la app no maneja dinero</span></div>
+          <span class="titulo-sec" style="margin:0">Quién ya pagó</span><span style="font-size:12px;color:var(--gris)">${q.cuota ? `Pozo: <b style="color:var(--lima)">${pesos(q.cuota * nPag)}</b> · ` : ''}la app no maneja dinero</span></div>
           <span style="font:700 18px 'Space Grotesk',sans-serif">${nPag}<span style="color:var(--tenue)"> / ${pagos.length}</span></span></div>
         <div class="barra"><div style="width:${pagos.length ? Math.round((nPag / pagos.length) * 100) : 0}%"></div></div>
         ${pagos.length > 8 ? `<div class="buscar">${IC.lupa}<label class="oculto" for="b">Buscar participante</label><input id="b" type="search" placeholder="Buscar participante" value="${esc(busca)}"></div>` : ''}
@@ -611,8 +631,17 @@ async function vistaAdmin(gid, qidSel) {
       } else if (b.dataset.acc === 'todos') {
         await api(`/quinielas/${q.id}/pagos`, { metodo: 'PUT', datos: { pagado: true } });
         pagos = await api(`/quinielas/${q.id}/pagos`); filtro = 'todos'; pintarA();
+      } else if (b.dataset.acc === 'cuota' || b.dataset.acc === 'pozo') {
+        const v = document.getElementById('cuota').value.trim();
+        if (b.dataset.acc === 'pozo') q.mostrar_pozo = !q.mostrar_pozo;
+        q.cuota = v === '' ? null : Math.max(0, Math.round(+v)) || null;
+        await api(`/quinielas/${q.id}/cuota`, { metodo: 'PUT', datos: { cuota: q.cuota, mostrar_pozo: !!q.mostrar_pozo } });
+        aviso(b.dataset.acc === 'pozo' ? (q.mostrar_pozo ? 'El pozo ya se ve para todos.' : 'Pozo oculto: solo los admins lo ven.') : 'Entrada guardada.');
+        pintarA();
       } else if (b.dataset.acc === 'invitar') {
-        await copiar(invitacion, `Únete a ${g.nombre} en QuiniPro`);
+        const abiertas = g.quinielas.filter((x) => x.estado !== 'cerrada');
+        const msg = `Únete a ${g.nombre} en QuiniPro` + abiertas.map((x) => ` · ${x.nombre}${x.cuota ? `: entrada ${pesos(x.cuota)}` : ''}`).join('');
+        await copiar(invitacion, `Únete a ${g.nombre} en QuiniPro`, msg);
       } else if (b.dataset.acc === 'borrar-q') {
         if (!confirmado(b)) return;
         await api(`/quinielas/${q.id}`, { metodo: 'DELETE' });
@@ -655,7 +684,7 @@ async function vistaNueva(gid) {
     const est = partidos.find((p) => p.id === estelar);
     pintar(cabecera('Armar quiniela', 'Elige partidos de una o varias ligas y marca el estelar con la estrella.', { grupo: g.nombre, avatar: false }) + `<div class="cuerpo">
       <div class="campo"><label for="nom">Nombre</label><input id="nom" maxlength="60" value="${esc(nombre)}"></div>
-      <div class="campo"><label for="cuota">Cuota (opcional, solo informativa)</label><input id="cuota" maxlength="30" placeholder="Ej. $50" value="${esc(cuota)}"></div>
+      <div class="campo"><label for="cuota">Entrada por persona en pesos (opcional, solo informativa)</label><input id="cuota" type="number" inputmode="numeric" min="0" max="1000000" placeholder="Ej. 50" value="${esc(cuota)}"></div>
       <span class="titulo-sec">Ligas con partidos en los próximos 10 días</span>
       <div style="display:flex;gap:8px;flex-wrap:wrap">${activas.map((c) => `<button type="button" class="chip" data-liga="${esc(c.codigo)}" aria-pressed="${elegidas.has(c.codigo)}" style="border:1px solid ${elegidas.has(c.codigo) ? 'var(--lima)' : 'var(--linea2)'};color:${elegidas.has(c.codigo) ? 'var(--lima)' : 'var(--suave)'};min-height:40px;cursor:pointer">${esc(c.nombre)}</button>`).join('') || '<span class="nota">No hay partidos próximos. El robot los carga automáticamente.</span>'}</div>
       ${Object.entries(porLiga).map(([liga, ps]) => `<span class="titulo-sec">${esc(liga)}</span>${ps.map((p) => `
@@ -682,7 +711,7 @@ async function vistaNueva(gid) {
     else if (b.dataset.acc === 'crear') {
       b.disabled = true;
       try {
-        const r = await api(`/grupos/${gid}/quinielas`, { metodo: 'POST', datos: { nombre: nombre.trim(), partidos: [...sel], estelar, cuota_texto: cuota.trim() || null, tipo: elegidas.size > 1 ? 'mixta' : 'jornada' } });
+        const r = await api(`/grupos/${gid}/quinielas`, { metodo: 'POST', datos: { nombre: nombre.trim(), partidos: [...sel], estelar, cuota: Math.round(+cuota) > 0 ? Math.round(+cuota) : null, tipo: elegidas.size > 1 ? 'mixta' : 'jornada' } });
         aviso('Quiniela creada. Comparte la invitación.');
         location.hash = `#/q/${r.id}`;
       } catch (err) { aviso(err.message); b.disabled = false; }

@@ -37,6 +37,16 @@ def conectar(ruta: Path | str = RUTA_DB) -> sqlite3.Connection:
 
 def inicializar(conn: sqlite3.Connection):
     conn.executescript((Path(__file__).parent / "schema.sql").read_text(encoding="utf-8"))
+    # Migraciones de columnas nuevas en bases que ya existían
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(quinielas)")}
+    if "cuota" not in cols:
+        conn.execute("ALTER TABLE quinielas ADD COLUMN cuota INTEGER")
+        for qid, txt in conn.execute("SELECT id, cuota_texto FROM quinielas WHERE cuota_texto IS NOT NULL").fetchall():
+            num = "".join(c for c in txt if c.isdigit())
+            if num:
+                conn.execute("UPDATE quinielas SET cuota=? WHERE id=?", (int(num), qid))
+    if "mostrar_pozo" not in cols:
+        conn.execute("ALTER TABLE quinielas ADD COLUMN mostrar_pozo INTEGER NOT NULL DEFAULT 1")
     for codigo, nombre, pais, af_id, anual in COMPETICIONES:
         conn.execute(
             """INSERT INTO competiciones (codigo, nombre, pais, apifootball_id, temporada_anual)

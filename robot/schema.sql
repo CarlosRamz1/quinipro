@@ -95,7 +95,9 @@ CREATE TABLE IF NOT EXISTS quinielas (
     nombre      TEXT NOT NULL,                     -- "Liga MX · Cuartos de final"
     tipo        TEXT NOT NULL DEFAULT 'jornada' CHECK (tipo IN ('jornada','mixta','torneo')),
     estado      TEXT NOT NULL DEFAULT 'abierta' CHECK (estado IN ('abierta','en_juego','cerrada')),
-    cuota_texto TEXT,                              -- solo informativo, ej. "$50"
+    cuota_texto TEXT,                              -- (antiguo) texto libre, ej. "$50"
+    cuota       INTEGER,                           -- entrada en pesos, solo informativa
+    mostrar_pozo INTEGER NOT NULL DEFAULT 1,       -- mostrar a todos el pozo (cuota × pagados)
     creado_utc  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now'))
 );
 

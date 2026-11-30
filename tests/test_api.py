@@ -146,6 +146,23 @@ class TestFlujoCompleto(unittest.TestCase):
         self.assertEqual(self.c.post(f"/api/grupos/{gid}/miembros/{dueno_id}/acceso", headers=self.h(nuevo)).status_code, 403)
         self.assertEqual(self.c.post(f"/api/grupos/{gid}/miembros/{dueno_id}/acceso", headers=self.h(self.sup_tok)).status_code, 200)
 
+    def test_cuota_y_pozo(self):
+        gid, qid, dueno = self._grupo_con_quiniela()
+        inv = self.c.get(f"/api/grupos/{gid}", headers=self.h(dueno)).json()["codigo_invitacion"]
+        self.assertIsNone(self.c.get(f"/api/invitacion/{inv}").json()["quinielas"][0]["pozo"])
+        self.assertEqual(self.c.put(f"/api/quinielas/{qid}/cuota", headers=self.h(dueno), json={"cuota": 50}).status_code, 200)
+        beto = self.c.post("/api/unirse", json={"codigo": inv, "nombre": "Beto Pérez"}).json()["token"]
+        self.assertEqual(self.c.put(f"/api/quinielas/{qid}/cuota", headers=self.h(beto), json={"cuota": 1}).status_code, 403)
+        self.c.put(f"/api/quinielas/{qid}/pagos", headers=self.h(dueno), json={"pagado": True})
+        pozo = self.c.get(f"/api/quinielas/{qid}", headers=self.h(beto)).json()["pozo"]
+        self.assertEqual((pozo["cuota"], pozo["pagados"], pozo["participantes"], pozo["total"]), (50, 2, 2, 100))
+        self.assertEqual(self.c.get(f"/api/invitacion/{inv}").json()["quinielas"][0]["pozo"]["total"], 100)
+        self.assertEqual(self.c.get(f"/api/quinielas/{qid}/tabla", headers=self.h(beto)).json()["pozo"]["total"], 100)
+        # Pozo oculto: los participantes solo ven la entrada; el admin sí ve el total
+        self.c.put(f"/api/quinielas/{qid}/cuota", headers=self.h(dueno), json={"cuota": 50, "mostrar_pozo": False})
+        self.assertNotIn("total", self.c.get(f"/api/quinielas/{qid}", headers=self.h(beto)).json()["pozo"])
+        self.assertEqual(self.c.get(f"/api/quinielas/{qid}", headers=self.h(dueno)).json()["pozo"]["total"], 100)
+
     def test_roles(self):
         gid, qid, dueno = self._grupo_con_quiniela()
         inv = self.c.get(f"/api/grupos/{gid}", headers=self.h(dueno)).json()["codigo_invitacion"]
