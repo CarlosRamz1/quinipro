@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import sqlite3
+import unicodedata
 from datetime import timedelta
 from pathlib import Path
 from typing import Literal, Optional
@@ -115,6 +116,13 @@ def _asegurar_participacion(conn, qid: int, uid: int):
     conn.execute("INSERT OR IGNORE INTO participaciones (quiniela_id, usuario_id) VALUES (?,?)", (qid, uid))
 
 
+def _clave_nombre(nombre: str) -> str:
+    """Nombre comparable: sin acentos, minúsculas y espacios simples ("José  Pérez" == "jose perez")."""
+    t = unicodedata.normalize("NFD", nombre or "")
+    t = "".join(c for c in t if unicodedata.category(c) != "Mn")
+    return " ".join(t.lower().split())
+
+
 def _nombre_valido(nombre: str) -> str:
     nombre = " ".join((nombre or "").split())
     if not 2 <= len(nombre) <= 40:
@@ -198,6 +206,12 @@ def _rutas(app: FastAPI):
             raise HTTPException(404, "Ese enlace de invitación ya no es válido. Pide uno nuevo al admin del grupo.")
         token = None
         if u is None:
+            clave = _clave_nombre(_nombre_valido(datos.nombre))
+            for (otro,) in conn.execute("""SELECT u.nombre FROM miembros m JOIN usuarios u ON u.id=m.usuario_id
+                                           WHERE m.grupo_id=?""", (g["id"],)):
+                if _clave_nombre(otro) == clave:
+                    raise HTTPException(409, f"Ya hay alguien llamado {otro} en el grupo. Si eres tú, pide al admin "
+                                             "un nuevo enlace de acceso; si no, agrega tu apellido.")
             token = nuevo_token()
             uid = conn.execute("INSERT INTO usuarios (nombre, token_hash) VALUES (?,?)",
                                (_nombre_valido(datos.nombre), hash_token(token))).lastrowid
@@ -305,6 +319,30 @@ def _rutas(app: FastAPI):
         conn.execute("UPDATE miembros SET rol=? WHERE grupo_id=? AND usuario_id=?", (datos.rol, gid, uid))
         _bitacora(conn, gid, u["id"], "cambiar_rol", uid, datos.rol)
         return {"ok": True}
+
+    @app.post("/api/grupos/{gid}/miembros/{uid}/acceso")
+    def nuevo_acceso(gid: int, uid: int, conn=Depends(db), u=Depends(usuario)):
+        """Rescate: nuevo enlace de acceso para alguien que perdió su sesión (misma cuenta y picks)."""
+        rol_actor = _exigir_admin(conn, gid, u)
+        objetivo = conn.execute("""SELECT m.rol, us.nombre, us.es_superadmin FROM miembros m JOIN usuarios us ON us.id=m.usuario_id
+                                   WHERE m.grupo_id=? AND m.usuario_id=?""", (gid, uid)).fetchone()
+        if not objetivo:
+            raise HTTPException(404, "Esa persona no está en el grupo.")
+        if uid == u["id"]:
+            raise HTTPException(409, "Tu propio enlace está en Perfil.")
+        if not u["es_superadmin"]:
+            # Nadie se adueña de una cuenta con más poder: ni súper admins ni admins de algún grupo
+            # (salvo que el dueño lo pida para un co-admin de su propio grupo y esa persona no administre otros grupos).
+            if objetivo["es_superadmin"]:
+                raise HTTPException(403, "No puedes generar acceso para esa cuenta.")
+            otros_admin = conn.execute("""SELECT 1 FROM miembros WHERE usuario_id=? AND rol IN ('dueno','coadmin')
+                                          AND grupo_id!=?""", (uid, gid)).fetchone()
+            if otros_admin or objetivo["rol"] == "dueno" or (objetivo["rol"] == "coadmin" and rol_actor != "dueno"):
+                raise HTTPException(403, "Solo el súper admin puede generar acceso para esa persona.")
+        token = nuevo_token()
+        conn.execute("UPDATE usuarios SET token_hash=? WHERE id=?", (hash_token(token), uid))
+        _bitacora(conn, gid, u["id"], "nuevo_acceso", uid)
+        return {"token": token, "nombre": objetivo["nombre"]}
 
     @app.post("/api/grupos/{gid}/transferir")
     def transferir(gid: int, datos: Transferir, conn=Depends(db), u=Depends(usuario)):

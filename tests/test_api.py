@@ -120,6 +120,32 @@ class TestFlujoCompleto(unittest.TestCase):
         # Un participante no ve el historial
         self.assertNotIn("historial", self.c.get(f"/api/quinielas/{qid}/partidos/{pid}", headers=self.h(beto)).json())
 
+    def test_nombre_repetido_y_rescate(self):
+        gid, qid, dueno = self._grupo_con_quiniela()
+        inv = self.c.get(f"/api/grupos/{gid}", headers=self.h(dueno)).json()["codigo_invitacion"]
+        beto = self.c.post("/api/unirse", json={"codigo": inv, "nombre": "José Pérez"}).json()["token"]
+        self.c.put(f"/api/quinielas/{qid}/picks", headers=self.h(beto), json={"partido_id": self.pids[0], "pick": "L"})
+        # Mismo nombre con otras mayúsculas/acentos/espacios: no se duplica
+        r = self.c.post("/api/unirse", json={"codigo": inv, "nombre": "jose  perez"})
+        self.assertEqual(r.status_code, 409)
+        self.assertEqual(len(self.c.get(f"/api/grupos/{gid}/miembros", headers=self.h(dueno)).json()), 2)
+        # Si ya tiene sesión, volver a abrir la invitación no lo duplica
+        self.assertEqual(self.c.post("/api/unirse", headers=self.h(beto), json={"codigo": inv}).status_code, 200)
+        # El dueño le genera un nuevo acceso: misma cuenta y picks; el token viejo deja de servir
+        uid = next(m["id"] for m in self.c.get(f"/api/grupos/{gid}/miembros", headers=self.h(dueno)).json() if m["rol"] == "participante")
+        r = self.c.post(f"/api/grupos/{gid}/miembros/{uid}/acceso", headers=self.h(dueno))
+        self.assertEqual(r.status_code, 200, r.text)
+        nuevo = r.json()["token"]
+        self.assertEqual(self.c.get("/api/yo", headers=self.h(beto)).status_code, 401)
+        q = self.c.get(f"/api/quinielas/{qid}", headers=self.h(nuevo)).json()
+        self.assertEqual(q["llenos"], 1)
+        # Un participante no puede generar accesos, y nadie puede para el dueño (salvo súper admin)
+        self.assertEqual(self.c.post(f"/api/grupos/{gid}/miembros/{uid}/acceso", headers=self.h(nuevo)).status_code, 403)
+        dueno_id = next(m["id"] for m in self.c.get(f"/api/grupos/{gid}/miembros", headers=self.h(dueno)).json() if m["rol"] == "dueno")
+        self.c.put(f"/api/grupos/{gid}/miembros/{uid}/rol", headers=self.h(dueno), json={"rol": "coadmin"})
+        self.assertEqual(self.c.post(f"/api/grupos/{gid}/miembros/{dueno_id}/acceso", headers=self.h(nuevo)).status_code, 403)
+        self.assertEqual(self.c.post(f"/api/grupos/{gid}/miembros/{dueno_id}/acceso", headers=self.h(self.sup_tok)).status_code, 200)
+
     def test_roles(self):
         gid, qid, dueno = self._grupo_con_quiniela()
         inv = self.c.get(f"/api/grupos/{gid}", headers=self.h(dueno)).json()["codigo_invitacion"]

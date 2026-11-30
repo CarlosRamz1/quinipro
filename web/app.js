@@ -80,6 +80,17 @@ function plataforma() {
   if (/Android/.test(ua)) return 'android';
   return 'escritorio';
 }
+// En iPhone la app instalada no comparte sesión con Safari: el ícono se crea con tu acceso adentro
+// (start_url = /#/entrar/<token>), así abre ya con tu cuenta sin pegar nada.
+function iconoConAcceso() {
+  if (!S.token || !plataforma().startsWith('ios') || instalada()) return;
+  const url = `${location.origin}/#/entrar/${S.token}`;
+  const m = { name: 'QuiniPro', short_name: 'QuiniPro', lang: 'es-MX', start_url: url, scope: location.origin + '/',
+    display: 'standalone', background_color: '#0A0D12', theme_color: '#0A0D12',
+    icons: [192, 512].map((n) => ({ src: `${location.origin}/iconos/icono-${n}.png`, sizes: `${n}x${n}`, type: 'image/png' })) };
+  const link = document.querySelector('link[rel="manifest"]');
+  if (link) link.href = URL.createObjectURL(new Blob([JSON.stringify(m)], { type: 'application/manifest+json' }));
+}
 function avisoInstalarVisible() {
   if (instalada() || plataforma() === 'escritorio') return false;
   const hasta = +localStorage.getItem('qp_instalar_despues') || 0;
@@ -217,7 +228,7 @@ window.addEventListener('hashchange', navegar);
 function vistaError(e) {
   if (e.status === 401) {
     localStorage.removeItem('qp_token'); S.token = null; S.yo = null;
-    return pintar(`<div class="vacio"><h2>Necesitas entrar de nuevo</h2><p>Abre el enlace de invitación de tu grupo o tu enlace personal.</p></div>`, { nav: false });
+    return pintar(`<div class="vacio"><h2>Necesitas entrar de nuevo</h2><p>Abre tu enlace personal, o pídele al admin de tu grupo un nuevo enlace de acceso (Admin → Miembros).</p></div>`, { nav: false });
   }
   pintar(`<div class="vacio"><h2>Ups</h2><p>${esc(e.message)}</p><p><a href="#/">Volver al inicio</a></p></div>`, { nav: !!S.token });
 }
@@ -226,6 +237,8 @@ function vistaError(e) {
 
 async function vistaInicio(siempreLista) {
   if (!S.token) {
+    const pendiente = localStorage.getItem('qp_invitacion');
+    if (pendiente) return location.replace('#/unirse/' + pendiente);
     return pintar(`<div class="cuerpo" style="padding-top:80px;gap:24px">
       <span class="avatar" style="width:64px;height:64px;border-radius:20px;background:var(--lima);color:var(--fondo);font:italic 800 28px Kanit,sans-serif" aria-hidden="true">QP</span>
       <h1 style="margin:0;font:700 34px/1.1 'Space Grotesk',sans-serif">Bienvenido a <span class="qp">QuiniPro</span></h1>
@@ -257,8 +270,9 @@ async function vistaInicio(siempreLista) {
 }
 
 async function vistaUnirse(codigo) {
-  const inv = await api('/invitacion/' + codigo);
+  const inv = await api('/invitacion/' + codigo).catch((e) => { localStorage.removeItem('qp_invitacion'); throw e; });
   if (S.token) await asegurarYo().catch(() => null);
+  if (!S.token) localStorage.setItem('qp_invitacion', codigo);
   pintar(`<div class="cuerpo" style="padding-top:calc(56px + env(safe-area-inset-top));gap:28px;min-height:90vh">
     <div style="display:flex;align-items:center;gap:12px">
       <span class="avatar" style="width:56px;height:56px;border-radius:18px;background:var(--lima);color:var(--fondo);font:italic 800 26px Kanit,sans-serif" aria-hidden="true">QP</span>
@@ -273,14 +287,15 @@ async function vistaUnirse(codigo) {
         <label for="nombre">Tu nombre</label>
         <input id="nombre" name="nombre" autocomplete="name" placeholder="Nombre y apellido" required minlength="2" maxlength="40">
         <small>Así aparecerás en la tabla. Sin contraseñas: te reconocemos en este teléfono.</small></div>`}
-      <button class="boton" type="submit">Entrar a la quiniela ${IC.flecha}</button></form>
-    <a class="aviso verde" href="#/instalar"><span style="font-size:13px;line-height:1.45;color:var(--suave)">Tip: instálala en tu celular para tenerla como app.</span><b style="margin-left:auto;color:var(--lima);font-size:13px;white-space:nowrap">Cómo</b></a></div>`, { nav: false });
+      <button class="boton" type="submit">Entrar a la quiniela ${IC.flecha}</button></form></div>`, { nav: false });
   $app.onsubmit = async (e) => {
     e.preventDefault();
     const btn = e.target.querySelector('button'); btn.disabled = true;
     try {
       const r = await api('/unirse', { metodo: 'POST', datos: { codigo, nombre: e.target.nombre?.value } });
       guardarToken(r.token); S.yo = null;
+      localStorage.removeItem('qp_invitacion');
+      iconoConAcceso();
       location.hash = '#/';
     } catch (err) { aviso(err.message); btn.disabled = false; }
   };
@@ -693,15 +708,23 @@ async function vistaMiembros(gid) {
       ${m.id !== S.yo.id && m.rol !== 'dueno' ? `<div class="botones" style="width:100%">
         ${soyDueno ? `<button class="boton sec" type="button" data-rol="${m.rol === 'coadmin' ? 'participante' : 'coadmin'}" data-uid="${m.id}" style="min-height:40px;font-size:13px">${m.rol === 'coadmin' ? 'Quitar co-admin' : 'Hacer co-admin'}</button>` : ''}
         ${soyDueno ? `<button class="boton sec" type="button" data-dueno="${m.id}" style="min-height:40px;font-size:13px">Hacer dueño</button>` : ''}
+        ${soyDueno || m.rol === 'participante' ? `<button class="boton sec" type="button" data-acceso="${m.id}" data-nombre="${esc(m.nombre)}" style="min-height:40px;font-size:13px">Nuevo enlace de acceso</button>` : ''}
         ${soyDueno || m.rol === 'participante' ? `<button class="boton sec" type="button" data-sacar="${m.id}" style="min-height:40px;font-size:13px;color:var(--baja)">Sacar</button>` : ''}</div>` : ''}
     </li>`).join('')}</ul>
-    <p class="nota">Solo el dueño nombra co-admins o transfiere el grupo. Nadie, ni los admins, ve picks ajenos antes del pitazo.</p></div>`);
+    <p class="nota">Solo el dueño nombra co-admins o transfiere el grupo. Nadie, ni los admins, ve picks ajenos antes del pitazo.</p>
+    <p class="nota">¿Alguien perdió su sesión o cambió de celular? Toca "Nuevo enlace de acceso" y mándaselo: vuelve a entrar con su misma cuenta y sus picks. Su enlace anterior deja de servir.</p></div>`);
   $app.onclick = async (e) => {
     const b = e.target.closest('button');
     if (!b) return;
     try {
       if (b.dataset.rol) await api(`/grupos/${gid}/miembros/${b.dataset.uid}/rol`, { metodo: 'PUT', datos: { rol: b.dataset.rol } });
       else if (b.dataset.dueno) { if (!confirmado(b)) return; await api(`/grupos/${gid}/transferir`, { metodo: 'POST', datos: { usuario_id: +b.dataset.dueno } }); }
+      else if (b.dataset.acceso) {
+        if (!confirmado(b)) return;
+        const r = await api(`/grupos/${gid}/miembros/${b.dataset.acceso}/acceso`, { metodo: 'POST' });
+        await copiar(`${location.origin}/#/entrar/${r.token}`, `Acceso a QuiniPro de ${r.nombre}`);
+        return aviso(`Enlace de ${r.nombre} listo. Mándaselo solo a esa persona.`);
+      }
       else if (b.dataset.sacar) { if (!confirmado(b)) return; await api(`/grupos/${gid}/miembros/${b.dataset.sacar}`, { metodo: 'DELETE' }); }
       else return;
       aviso('Listo.');
@@ -743,6 +766,7 @@ async function vistaInstalar() {
   if (S.token) await asegurarYo().catch(() => null);
   const pf = plataforma();
   const enlace = location.origin + '/';
+  if (pf === 'ios' && S.token && !instalada()) { iconoConAcceso(); history.replaceState(null, '', '#/entrar/' + S.token); }
   let contenido;
   if (instalada()) {
     contenido = `<div class="aviso verde" style="flex-direction:column;align-items:flex-start;gap:6px"><b>Ya la tienes instalada</b>
@@ -850,4 +874,5 @@ async function vistaSuper() {
 // ------------------------------------------------------------------ arranque
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+iconoConAcceso();
 navegar();

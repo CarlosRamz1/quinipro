@@ -23,10 +23,18 @@ y resultados que llegan solos.
   `C:\Users\carl-\OneDrive\Documentos\AUTOMATA\QUINIELA`.
 - **Diseño de referencia:** lienzo de Claude Design "Quiniela · Diseño de pantallas"
   (https://claude.ai/artifact/C6WTV2xMZxZMv7gjBo2puC): Entrada, Jornada, Partido en vivo, Tabla, Admin y logo.
-- **Pruebas:** 28 automáticas (`python -m unittest -v`), incluyen datos reales de ESPN del 26/11/2026.
+- **Pruebas:** 29 automáticas (`python -m unittest -v`), incluyen datos reales de ESPN del 26/11/2026.
 
 ### Funciona hoy
 - Entrada por **enlace de invitación** + nombre (sin contraseñas; sesión con token, en BD solo el hash).
+  No se permiten nombres repetidos en un grupo (sin importar mayúsculas/acentos). Si alguien abre la invitación
+  y luego instala sin entrar, la app recuerda la invitación (`qp_invitacion`). La guía para instalar ya no está
+  en la pantalla de invitación: se instala después de entrar.
+- **Sesión en la app instalada:** Android comparte sesión con Chrome. En iPhone (Safari y la app instalada no la
+  comparten) el manifest se reemplaza por uno con `start_url=/#/entrar/<token>` y la guía de instalación pone
+  esa dirección, para que el ícono abra ya con la cuenta. Pendiente probarlo en un iPhone real.
+- **Rescate de sesión:** Admin → Miembros → "Nuevo enlace de acceso" (misma cuenta y picks; el anterior deja de
+  servir). Un co-admin no puede para el dueño ni para admins de otros grupos; solo el súper admin.
 - **Jornada:** botones Local / Empate / Visita, se guarda solo; cada partido se **bloquea a su pitazo**;
   aviso de "cierra en X min"; **partido estelar** con marcador para desempate; aviso "¡Quiniela completa!";
   botón "Listo". Tocar el pick ya marcado no lo quita (solo se cambia a otra opción).
