@@ -476,6 +476,13 @@ def _rutas(app: FastAPI):
         if q["estado"] == "cerrada" or not puede_editar(dict(p), ahora_utc()):
             raise HTTPException(409, "Este partido ya empezó: tu pick quedó cerrado.")
         _asegurar_participacion(conn, qid, u["id"])
+        previo = conn.execute("SELECT pick FROM pronosticos WHERE quiniela_id=? AND usuario_id=? AND partido_id=?",
+                              (qid, u["id"], datos.partido_id)).fetchone()
+        previo = previo[0] if previo else None
+        if previo == datos.pick:
+            return {"ok": True}
+        conn.execute("INSERT INTO historial_picks (quiniela_id, usuario_id, partido_id, antes, despues) VALUES (?,?,?,?,?)",
+                     (qid, u["id"], datos.partido_id, previo, datos.pick))
         if datos.pick is None:
             conn.execute("DELETE FROM pronosticos WHERE quiniela_id=? AND usuario_id=? AND partido_id=?",
                          (qid, u["id"], datos.partido_id))
@@ -545,7 +552,13 @@ def _rutas(app: FastAPI):
                LEFT JOIN pronosticos pr ON pr.quiniela_id=pa.quiniela_id AND pr.usuario_id=pa.usuario_id AND pr.partido_id=?
                WHERE pa.quiniela_id=? ORDER BY u.nombre""", (pid, qid))]
         conteo = {k: sum(1 for x in picks if x["pick"] == k) for k in ("L", "E", "V")}
-        return dict(base, revelado=True, conteo=conteo, sin_pick=sum(1 for x in picks if not x["pick"]), picks=picks)
+        extra = {}
+        if _rol(conn, q["grupo_id"], u) in ADMINS or u["es_superadmin"]:
+            # Solo admins y ya después del pitazo: quién puso, cambió o quitó su pick y a qué hora.
+            extra["historial"] = [dict(r) for r in conn.execute(
+                """SELECT u.nombre, h.antes, h.despues, h.cuando_utc FROM historial_picks h JOIN usuarios u ON u.id=h.usuario_id
+                   WHERE h.quiniela_id=? AND h.partido_id=? ORDER BY h.cuando_utc, h.id""", (qid, pid))]
+        return dict(base, revelado=True, conteo=conteo, sin_pick=sum(1 for x in picks if not x["pick"]), picks=picks, **extra)
 
     @app.get("/api/quinielas/{qid}/pagos")
     def pagos(qid: int, conn=Depends(db), u=Depends(usuario)):

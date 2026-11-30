@@ -21,6 +21,10 @@
 - El marcador del estelar se bloquea al inicio del partido estelar.
 - Los pronósticos de los demás se **revelan** cuando arranca cada partido.
 - Si alguien no llenó un partido antes del cierre, ese partido vale 0 para esa persona.
+- Un pick se puede **cambiar** a otra opción antes del pitazo, pero no quitar: tocar otra vez el que ya
+  está marcado no hace nada (así nadie lo borra sin querer).
+- Cada vez que alguien pone o cambia un pick queda registrado con la hora. Después del pitazo, los admins del
+  grupo ven ese **historial de picks** en la pantalla del partido, para resolver reclamos.
 
 ## Partidos anulados
 - Partido **pospuesto, suspendido o cancelado** = **anulado para todos** (nadie suma ese punto).

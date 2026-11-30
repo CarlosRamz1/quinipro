@@ -23,14 +23,16 @@ y resultados que llegan solos.
   `C:\Users\carl-\OneDrive\Documentos\AUTOMATA\QUINIELA`.
 - **Diseño de referencia:** lienzo de Claude Design "Quiniela · Diseño de pantallas"
   (https://claude.ai/artifact/C6WTV2xMZxZMv7gjBo2puC): Entrada, Jornada, Partido en vivo, Tabla, Admin y logo.
-- **Pruebas:** 27 automáticas (`python -m unittest -v`), incluyen datos reales de ESPN del 26/11/2026.
+- **Pruebas:** 28 automáticas (`python -m unittest -v`), incluyen datos reales de ESPN del 26/11/2026.
 
 ### Funciona hoy
 - Entrada por **enlace de invitación** + nombre (sin contraseñas; sesión con token, en BD solo el hash).
 - **Jornada:** botones Local / Empate / Visita, se guarda solo; cada partido se **bloquea a su pitazo**;
   aviso de "cierra en X min"; **partido estelar** con marcador para desempate; aviso "¡Quiniela completa!";
-  botón "Listo".
+  botón "Listo". Tocar el pick ya marcado no lo quita (solo se cambia a otra opción).
 - **Picks revelados** solo después del pitazo (ni admins los ven antes; lo garantiza el servidor).
+- **Historial de picks** (tabla `historial_picks`): cada alta/cambio con hora; los admins lo ven en la
+  pantalla del partido después del pitazo. Empezó a guardarse el 29/11/2026.
 - **Tabla en vivo** (Server-Sent Events): podio, flechas sube/baja, buscador, tu lugar fijo abajo.
 - **Inicio:** todas las quinielas activas de todos tus grupos (varias a la vez), con picks faltantes.
 - **Admin del grupo:** armar quiniela (varias ligas, estrella = estelar; "Armar siguiente" crea otra en el

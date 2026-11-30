@@ -105,6 +105,21 @@ class TestFlujoCompleto(unittest.TestCase):
         self.assertEqual(self.c.put(f"/api/quinielas/{qid}/pagos", headers=self.h(dueno), json={"pagado": True}).status_code, 200)
         self.assertTrue(all(p["pagado"] for p in self.c.get(f"/api/quinielas/{qid}/pagos", headers=self.h(dueno)).json()))
 
+    def test_historial_de_picks(self):
+        gid, qid, dueno = self._grupo_con_quiniela()
+        inv = self.c.get(f"/api/grupos/{gid}", headers=self.h(dueno)).json()["codigo_invitacion"]
+        beto = self.c.post("/api/unirse", json={"codigo": inv, "nombre": "Beto Pérez"}).json()["token"]
+        pid = self.pids[1]
+        for pick in ("L", "L", "V", None):  # repetir el mismo pick no se registra
+            self.c.put(f"/api/quinielas/{qid}/picks", headers=self.h(beto), json={"partido_id": pid, "pick": pick})
+        self.conn.execute("UPDATE partidos SET estado='en_juego', inicio_utc=? WHERE id=?",
+                          (a_iso(ahora_utc() - timedelta(minutes=5)), pid))
+        self.conn.commit()
+        r = self.c.get(f"/api/quinielas/{qid}/partidos/{pid}", headers=self.h(dueno)).json()
+        self.assertEqual([(h["antes"], h["despues"]) for h in r["historial"]], [(None, "L"), ("L", "V"), ("V", None)])
+        # Un participante no ve el historial
+        self.assertNotIn("historial", self.c.get(f"/api/quinielas/{qid}/partidos/{pid}", headers=self.h(beto)).json())
+
     def test_roles(self):
         gid, qid, dueno = self._grupo_con_quiniela()
         inv = self.c.get(f"/api/grupos/{gid}", headers=self.h(dueno)).json()["codigo_invitacion"]

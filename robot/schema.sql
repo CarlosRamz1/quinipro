@@ -127,6 +127,18 @@ CREATE TABLE IF NOT EXISTS pronosticos (
     PRIMARY KEY (quiniela_id, usuario_id, partido_id)
 );
 
+-- Historial de cada cambio de pick (para resolver reclamos). antes/despues NULL = sin pick.
+CREATE TABLE IF NOT EXISTS historial_picks (
+    id              INTEGER PRIMARY KEY,
+    quiniela_id     INTEGER NOT NULL REFERENCES quinielas(id) ON DELETE CASCADE,
+    usuario_id      INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+    partido_id      INTEGER NOT NULL,
+    antes           TEXT,
+    despues         TEXT,
+    cuando_utc      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now'))
+);
+CREATE INDEX IF NOT EXISTS idx_historial_picks ON historial_picks(quiniela_id, partido_id);
+
 -- Marcador pronosticado del partido estelar.
 CREATE TABLE IF NOT EXISTS desempates (
     quiniela_id     INTEGER NOT NULL REFERENCES quinielas(id) ON DELETE CASCADE,

@@ -12,6 +12,8 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const ini = (n) => { const p = String(n || '?').trim().split(/\s+/); return ((p[0]?.[0] || '') + (p[1]?.[0] || p[0]?.[1] || '')).toUpperCase(); };
 const fmt = new Intl.DateTimeFormat('es-MX', { timeZone: TZ, weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false });
 const cuando = (iso) => fmt.format(new Date(iso)).replace(/\./g, '').replace(',', '');
+const fmtSeg = new Intl.DateTimeFormat('es-MX', { timeZone: TZ, day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
+const cuandoSeg = (iso) => fmtSeg.format(new Date(iso)).replace(',', '');
 function faltan(iso) {
   const m = Math.round((new Date(iso) - Date.now()) / 60000);
   if (m <= 0) return 'ya';
@@ -411,7 +413,8 @@ async function clickJornada(e) {
   if (b.dataset.pick) {
     const p = q.partidos.find((x) => x.id === +b.dataset.pid);
     if (!p || !p.editable) return;
-    const nuevo = p.mi_pick === b.dataset.pick ? null : b.dataset.pick;
+    if (p.mi_pick === b.dataset.pick) return;  // tocar el pick que ya tienes no lo quita (evita borrarlo sin querer)
+    const nuevo = b.dataset.pick;
     const antes = p.mi_pick;
     p.mi_pick = nuevo; pintarJornada();
     try { await api(`/quinielas/${q.id}/picks`, { metodo: 'PUT', datos: { partido_id: p.id, pick: nuevo } }); }
@@ -510,6 +513,10 @@ async function vistaPartido(qid, pid) {
         ${total > 8 ? `<div class="buscar">${IC.lupa}<label class="oculto" for="b">Buscar a alguien</label><input id="b" type="search" placeholder="Buscar a alguien"></div>` : ''}
         <div class="rejilla" id="gente">${p.picks.map((x) => `<div class="persona" data-nombre="${esc(x.nombre.toLowerCase())}"><span class="avatar ch" style="width:30px;height:30px;font-size:11px">${esc(ini(x.nombre))}</span>
           <span class="nom">${x.usuario_id === S.yo.id ? 'Tú' : esc(x.nombre)}</span><span class="pk${x.pick && p.goles_local_90 != null && resultado(p.goles_local_90, p.goles_visitante_90) === x.pick ? ' si' : ''}">${x.pick || '—'}</span></div>`).join('')}</div>`}
+        ${p.historial ? `<section class="tarjeta" aria-label="Historial de picks"><div class="fila-meta"><b style="font-size:14px;color:var(--texto)">Historial de picks</b><span>solo admins</span></div>
+          ${p.historial.length ? p.historial.map((h) => `<div style="display:flex;gap:10px;font-size:13px;color:var(--suave);line-height:1.4"><span style="color:var(--gris);min-width:104px">${cuandoSeg(h.cuando_utc)}</span>
+            <span><b style="color:var(--texto)">${esc(h.nombre)}</b> ${h.antes == null ? `puso <b>${NOMBRE_PICK[h.despues]}</b>` : h.despues == null ? `quitó <b>${NOMBRE_PICK[h.antes]}</b>` : `cambió <b>${NOMBRE_PICK[h.antes]}</b> a <b>${NOMBRE_PICK[h.despues]}</b>`}</span></div>`).join('')
+            : '<span style="font-size:13px;color:var(--gris)">Sin registros. El historial empezó a guardarse el 29/11/2026.</span>'}</section>` : ''}
       </div>`);
     $app.oninput = (e) => {
       if (e.target.id !== 'b') return;
