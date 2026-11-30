@@ -263,10 +263,10 @@ async function vistaInicio(siempreLista) {
   const ROL = { participante: 'Participante', dueno: 'Dueño', coadmin: 'Co-admin' };
   const ESTADO = { abierta: ['Abierta', 'var(--suave)'], en_juego: ['En juego', 'var(--vivo)'], cerrada: ['Terminada', 'var(--gris)'] };
   const tarjetaQ = (q) => {
-    const falta = q.estado !== 'cerrada' && q.mis_picks < q.partidos;
+    const falta = q.participa && q.estado !== 'cerrada' && q.mis_picks < q.partidos;
     return `<a href="#/q/${q.id}" style="display:flex;align-items:center;gap:12px;min-height:56px;padding:10px 12px;border-radius:14px;background:var(--sup2);color:var(--texto)">
       <span style="flex:1;display:flex;flex-direction:column;gap:2px;min-width:0"><b style="font-size:15px">${esc(q.nombre)}</b>
-        <small style="font-size:12px;color:${falta ? 'var(--oro)' : 'var(--gris)'}">${q.estado === 'cerrada' ? 'Ver resultados' : falta ? `Te faltan ${q.partidos - q.mis_picks} de ${q.partidos} picks` : `Completa · ${q.partidos} partidos`}</small></span>
+        <small style="font-size:12px;color:${falta ? 'var(--oro)' : 'var(--gris)'}">${!q.participa && q.estado !== 'cerrada' ? '¡Nos vemos en la siguiente!' : q.estado === 'cerrada' ? 'Ver resultados' : falta ? `Te faltan ${q.partidos - q.mis_picks} de ${q.partidos} picks` : `Completa · ${q.partidos} partidos`}</small></span>
       <span style="font-size:12px;font-weight:600;color:${ESTADO[q.estado][1]}">${ESTADO[q.estado][0]}</span>${IC.flecha}</a>`;
   };
   pintar(cabecera('Tus quinielas', yo.grupos.length > 1 ? `${yo.grupos.length} grupos` : null) + `<div class="cuerpo">
@@ -293,6 +293,7 @@ async function vistaUnirse(codigo) {
       <div style="display:flex;gap:8px;flex-wrap:wrap"><span class="chip">${inv.participantes} participantes</span></div></div>
     ${(inv.quinielas || []).length ? `<div style="display:flex;flex-direction:column;gap:8px">${inv.quinielas.map((q) => `<div class="tarjeta" style="padding:12px 14px;gap:6px">
         <div style="display:flex;justify-content:space-between;gap:12px"><b style="font-size:15px">${esc(q.nombre)}</b><span style="font-size:13px;color:var(--gris);white-space:nowrap">${q.partidos} partidos</span></div>
+        ${q.arrancada ? '<span style="font-size:13px;color:var(--suave)">Esta jornada ya arrancó. Entras a partir de la próxima.</span>' : ''}
         ${q.pozo ? `<div style="display:flex;justify-content:space-between;gap:12px;font-size:14px;color:var(--suave)"><span>Entrada <b style="color:var(--texto)">${pesos(q.pozo.cuota)}</b></span>
           ${q.pozo.total != null ? `<span>Pozo actual <b style="color:var(--lima);font-family:'Space Grotesk',sans-serif">${pesos(q.pozo.total)}</b></span>` : ''}</div>` : ''}</div>`).join('')}</div>` : ''}
     <form id="f" style="display:flex;flex-direction:column;gap:16px">
@@ -355,7 +356,7 @@ function metaPartido(p) {
 }
 
 function estadoPick(p, qid) {
-  const tu = p.mi_pick ? `Tu pick: <b>${NOMBRE_PICK[p.mi_pick]}</b>` : 'No pusiste pick';
+  const tu = p.mi_pick ? `Tu pick: <b>${NOMBRE_PICK[p.mi_pick]}</b>` : S.q && S.q.participa === false ? 'No juegas esta jornada' : 'No pusiste pick';
   if (p.anulado) return `<div class="cerrado">${IC.candado}<span>Anulado para todos</span><span></span></div>`;
   let txt = '', bien = false;
   if (p.goles_local_90 != null && p.mi_pick && (p.estado === 'en_juego' || p.estado === 'final')) {
@@ -372,6 +373,10 @@ function botonesLEV(p) {
 
 function pintarJornada(arriba) {
   const q = S.q;
+  const arranco = q.partidos.some((p) => p.estado !== 'programado' || new Date(p.inicio_utc) <= new Date());
+  const fueraMsg = q.participa === false && q.estado !== 'cerrada' ? `<section class="aviso verde" style="flex-direction:column;align-items:flex-start;gap:4px">
+      <b>${arranco ? 'Esta jornada ya arrancó, ¡nos vemos en la siguiente!' : 'No juegas esta jornada, ¡nos vemos en la siguiente!'}</b>
+      <span style="font-size:13px;color:var(--suave)">Puedes ver los partidos y la tabla mientras tanto.</span></section>` : '';
   const ligas = [...new Set(q.partidos.map((p) => p.competicion_nombre))].join(' · ');
   const est = q.partidos.find((p) => p.es_estelar);
   const resto = q.partidos.filter((p) => !p.es_estelar);
@@ -386,7 +391,8 @@ function pintarJornada(arriba) {
         <a class="boton sec" href="#/q/${q.id}/tabla" style="width:auto;min-height:40px">Ver tabla</a></section>` : '';
 
   let banner = '';
-  if (q.estado === 'cerrada') banner = `<a class="aviso verde" href="#/q/${q.id}/tabla"><b>Quiniela terminada</b><span style="margin-left:auto;color:var(--lima)">Ver tabla</span></a>`;
+  if (q.participa === false) banner = fueraMsg;
+  else if (q.estado === 'cerrada') banner = `<a class="aviso verde" href="#/q/${q.id}/tabla"><b>Quiniela terminada</b><span style="margin-left:auto;color:var(--lima)">Ver tabla</span></a>`;
   else if (sig) banner = `<div class="aviso">${IC.reloj}<div style="display:flex;flex-direction:column;gap:2px"><b>${esc(sig.local)} vs ${esc(sig.visitante)} cierra en ${faltan(sig.inicio_utc)}</b><span>Cada partido se bloquea a su pitazo inicial</span></div></div>`;
 
   const estelarHTML = est ? `<section class="tarjeta estelar" aria-label="Partido estelar">
@@ -399,7 +405,7 @@ function pintarJornada(arriba) {
           ${q.desempate_editable ? `<div class="stepper"><button type="button" data-gol="v-" aria-label="Menos goles ${esc(est.visitante)}">−</button><span class="n">${d.goles_visitante}</span><button type="button" data-gol="v+" aria-label="Más goles ${esc(est.visitante)}">+</button></div>` : `<span class="n" style="font:700 28px 'Space Grotesk',sans-serif">${est.goles_visitante ?? '–'}</span>`}</div>
       </div>
       ${est.editable ? botonesLEV(est) : estadoPick(est, q.id)}
-      <p class="nota">${q.desempate_editable ? 'Si empatas en puntos, gana quien atine este marcador' : q.mi_desempate ? `Tu marcador: ${q.mi_desempate.goles_local} - ${q.mi_desempate.goles_visitante}` : 'No pusiste marcador de desempate'}</p>
+      <p class="nota">${q.participa === false ? 'Partido de desempate de esta jornada' : q.desempate_editable ? 'Si empatas en puntos, gana quien atine este marcador' : q.mi_desempate ? `Tu marcador: ${q.mi_desempate.goles_local} - ${q.mi_desempate.goles_visitante}` : 'No pusiste marcador de desempate'}</p>
     </section>` : '';
 
   const tarjetas = resto.map((p) => `<article class="tarjeta">
@@ -421,10 +427,10 @@ function pintarJornada(arriba) {
 
   pintar(cabecera(q.nombre, esc(ligas), { grupo: q.grupo.nombre }) + `<div class="cuerpo">
     ${instalar}${banner}${lineaPozo(q.pozo)}
-    <div class="progreso"><div class="t"><span style="color:var(--gris)">Tu quiniela</span><b>${llenos} de ${q.partidos.length} llenos</b></div>
-      <div class="barra"><div style="width:${pct}%"></div></div></div>
+    ${q.participa === false ? '' : `<div class="progreso"><div class="t"><span style="color:var(--gris)">Tu quiniela</span><b>${llenos} de ${q.partidos.length} llenos</b></div>
+      <div class="barra"><div style="width:${pct}%"></div></div></div>`}
     ${completa}${estelarHTML}${tarjetas}
-    <a class="boton" href="#/grupos" style="margin-top:6px">${llenos === q.partidos.length || q.estado === 'cerrada' ? 'Listo' : 'Listo por ahora'}</a>
+    <a class="boton" href="#/grupos" style="margin-top:6px">${q.participa === false ? 'Volver' : llenos === q.partidos.length || q.estado === 'cerrada' ? 'Listo' : 'Listo por ahora'}</a>
     <p class="nota">Tus picks se guardan solos al tocarlos. Puedes cambiarlos hasta el pitazo de cada partido.</p></div>`, { mantener: !arriba });
   $app.onclick = clickJornada;
 }
@@ -668,6 +674,8 @@ async function vistaNueva(gid) {
   await asegurarYo();
   const [g, comps, partidos] = await Promise.all([api('/grupos/' + gid), api('/competiciones'), api('/partidos?dias=10')]);
   if (!g.es_admin) return location.replace('#/');
+  const miembros = await api(`/grupos/${gid}/miembros`);
+  const fuera = new Set();   // quiénes NO participan en esta quiniela
   S.ctx = { qid: g.quinielas[0]?.id, gid: +gid, admin: true, grupo: g.nombre };
   const activas = comps.filter((c) => partidos.some((p) => p.competicion === c.codigo));
   const elegidas = new Set(activas.slice(0, 3).map((c) => c.codigo));
@@ -691,13 +699,19 @@ async function vistaNueva(gid) {
         <label class="check"><input type="checkbox" data-sel="${p.id}" ${sel.has(p.id) ? 'checked' : ''}>
           <span class="info"><b>${esc(p.local)} vs ${esc(p.visitante)}</b><small>${cuando(p.inicio_utc)}</small></span>
           <button type="button" class="estrella" data-est="${p.id}" aria-pressed="${estelar === p.id}" aria-label="Hacer estelar ${esc(p.local)} vs ${esc(p.visitante)}">${IC.estrellaBtn}</button></label>`).join('')}`).join('')}
+      <span class="titulo-sec">Quién participa · ${miembros.length - fuera.size} de ${miembros.length}</span>
+      ${miembros.map((m) => `<label class="check"><input type="checkbox" data-part="${m.id}" ${fuera.has(m.id) ? '' : 'checked'}>
+          <span class="info"><b>${m.id === S.yo.id ? 'Tú' : esc(m.nombre)}${m.nuevo ? ' <span class="chip" style="font-size:11px;padding:2px 8px;margin-left:6px;color:var(--lima);border:1px solid var(--lima-borde)">Nuevo</span>' : ''}</b>
+          ${m.nuevo ? '<small>Se unió después de que arrancó la quiniela anterior</small>' : ''}</span></label>`).join('')}
+      <p class="nota">Quien se una antes del primer pitazo entra solo a esta quiniela; quien llegue después, a partir de la siguiente.</p>
       <div style="position:sticky;bottom:calc(84px + env(safe-area-inset-bottom));background:var(--fondo);padding:10px 0;display:flex;flex-direction:column;gap:8px">
         <span style="font-size:13px;color:var(--gris)">${sel.size} partido${sel.size === 1 ? '' : 's'} · estelar: ${est ? esc(`${est.local} vs ${est.visitante}`) : '<b style="color:var(--oro)">toca la estrella de uno</b>'}</span>
-        <button class="boton" type="button" data-acc="crear" ${sel.size && est ? '' : 'disabled'}>Crear quiniela</button></div></div>`, { mantener: !primera });
+        <button class="boton" type="button" data-acc="crear" ${sel.size && est && fuera.size < miembros.length ? '' : 'disabled'}>Crear quiniela</button></div></div>`, { mantener: !primera });
     primera = false;
     $app.onclick = clickN; $app.onchange = cambioN; $app.oninput = (e) => { if (e.target.id === 'nom') nombre = e.target.value; if (e.target.id === 'cuota') cuota = e.target.value; };
   };
   const cambioN = (e) => {
+    if (e.target.dataset.part) { const u = +e.target.dataset.part; e.target.checked ? fuera.delete(u) : fuera.add(u); return pintarN(); }
     const id = +e.target.dataset.sel;
     if (!id) return;
     if (e.target.checked) sel.add(id); else { sel.delete(id); if (estelar === id) estelar = null; }
@@ -711,7 +725,8 @@ async function vistaNueva(gid) {
     else if (b.dataset.acc === 'crear') {
       b.disabled = true;
       try {
-        const r = await api(`/grupos/${gid}/quinielas`, { metodo: 'POST', datos: { nombre: nombre.trim(), partidos: [...sel], estelar, cuota: Math.round(+cuota) > 0 ? Math.round(+cuota) : null, tipo: elegidas.size > 1 ? 'mixta' : 'jornada' } });
+        const r = await api(`/grupos/${gid}/quinielas`, { metodo: 'POST', datos: { nombre: nombre.trim(), partidos: [...sel], estelar, cuota: Math.round(+cuota) > 0 ? Math.round(+cuota) : null, tipo: elegidas.size > 1 ? 'mixta' : 'jornada',
+          participantes: fuera.size ? miembros.filter((m) => !fuera.has(m.id)).map((m) => m.id) : null } });
         aviso('Quiniela creada. Comparte la invitación.');
         location.hash = `#/q/${r.id}`;
       } catch (err) { aviso(err.message); b.disabled = false; }

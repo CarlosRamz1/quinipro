@@ -23,7 +23,7 @@ y resultados que llegan solos.
   `C:\Users\carl-\OneDrive\Documentos\AUTOMATA\QUINIELA`.
 - **Diseño de referencia:** lienzo de Claude Design "Quiniela · Diseño de pantallas"
   (https://claude.ai/artifact/C6WTV2xMZxZMv7gjBo2puC): Entrada, Jornada, Partido en vivo, Tabla, Admin y logo.
-- **Pruebas:** 30 automáticas (`python -m unittest -v`), incluyen datos reales de ESPN del 26/11/2026.
+- **Pruebas:** 31 automáticas (`python -m unittest -v`), incluyen datos reales de ESPN del 26/11/2026.
 
 ### Funciona hoy
 - Entrada por **enlace de invitación** + nombre (sin contraseñas; sesión con token, en BD solo el hash).
@@ -41,6 +41,10 @@ y resultados que llegan solos.
 - **Picks revelados** solo después del pitazo (ni admins los ven antes; lo garantiza el servidor).
 - **Historial de picks** (tabla `historial_picks`): cada alta/cambio con hora; los admins lo ven en la
   pantalla del partido después del pitazo. Empezó a guardarse el 29/11/2026.
+- **Cierre de inscripción:** quien se une antes del primer pitazo entra a la quiniela; después, queda en el grupo
+  y entra a partir de la siguiente ("Esta jornada ya arrancó, ¡nos vemos en la siguiente!"). Sin excepciones.
+  Al armar una quiniela, el admin elige "Quién participa" (todos palomeados; "Nuevo" = no estuvo en la anterior).
+  Quien no participa ve partidos y tabla, pero no el pozo ni puede poner picks.
 - **Entrada y pozo (informativos):** `quinielas.cuota` (pesos) y `mostrar_pozo`. Pozo = cuota × pagados
   marcados. Se ve en la invitación (cada quiniela abierta), la Jornada y la Tabla; el mensaje de "Copiar
   invitación" incluye la entrada. El admin edita la entrada y el interruptor en Admin; con el pozo oculto los

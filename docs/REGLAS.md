@@ -26,6 +26,11 @@
 - Cada vez que alguien pone o cambia un pick queda registrado con la hora. Después del pitazo, los admins del
   grupo ven ese **historial de picks** en la pantalla del partido, para resolver reclamos.
 
+## Inscripción
+- Se puede entrar a una quiniela **hasta antes del primer pitazo**. Quien llega después entra a partir de la siguiente.
+- Al armar cada quiniela, el admin elige quién participa (por default, todos los miembros del grupo).
+- Quien no participa en una quiniela puede ver sus partidos y la tabla, pero no el pozo.
+
 ## Partidos anulados
 - Partido **pospuesto, suspendido o cancelado** = **anulado para todos** (nadie suma ese punto).
 - Si se juega después y el admin lo reactiva antes de cerrar la quiniela, vuelve a contar.

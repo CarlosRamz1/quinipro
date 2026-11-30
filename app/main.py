@@ -152,6 +152,18 @@ def _ya_empezo(p, ahora) -> bool:
     return p["estado"] != "programado" or ahora >= de_iso(p["inicio_utc"])
 
 
+def _arrancada(conn, qid: int) -> bool:
+    """La quiniela ya arrancó si algún partido suyo ya empezó (desde ahí ya no entra nadie nuevo)."""
+    ahora = ahora_utc()
+    return any(_ya_empezo(p, ahora) for p in conn.execute(
+        "SELECT p.estado, p.inicio_utc FROM quiniela_partidos qp JOIN partidos p ON p.id=qp.partido_id WHERE qp.quiniela_id=?",
+        (qid,)))
+
+
+def _participa(conn, qid: int, uid: int) -> bool:
+    return conn.execute("SELECT 1 FROM participaciones WHERE quiniela_id=? AND usuario_id=?", (qid, uid)).fetchone() is not None
+
+
 # ---------------------------------------------------------------- modelos de entrada
 
 class Unirse(BaseModel):
@@ -181,6 +193,7 @@ class NuevaQuiniela(BaseModel):
     cuota_texto: Optional[str] = Field(None, max_length=30)
     cuota: Optional[int] = Field(None, ge=0, le=1_000_000)
     mostrar_pozo: bool = True
+    participantes: Optional[list[int]] = None   # None = todos los miembros
 
 
 class Cuota(BaseModel):
@@ -238,8 +251,9 @@ def _rutas(app: FastAPI):
             uid = u["id"]
         conn.execute("INSERT OR IGNORE INTO miembros (grupo_id, usuario_id) VALUES (?,?)", (g["id"], uid))
         for q in conn.execute("SELECT id FROM quinielas WHERE grupo_id=? AND estado!='cerrada'", (g["id"],)).fetchall():
-            _asegurar_participacion(conn, q[0], uid)
-            recalcular_quiniela(conn, q[0])
+            if not _arrancada(conn, q[0]):   # tarde = entra a partir de la próxima
+                _asegurar_participacion(conn, q[0], uid)
+                recalcular_quiniela(conn, q[0])
         return {"token": token, "grupo_id": g["id"], "grupo": g["nombre"]}
 
     @app.get("/api/invitacion/{codigo}")
@@ -253,7 +267,8 @@ def _rutas(app: FastAPI):
                                  LEFT JOIN quiniela_partidos qp ON qp.quiniela_id=q.id
                                  WHERE q.grupo_id=? AND q.estado!='cerrada' GROUP BY q.id ORDER BY q.id DESC""",
                               (g["id"],)).fetchall():
-            qs.append({"nombre": q["nombre"], "partidos": q["n"], "pozo": _pozo(conn, q)})
+            arr = _arrancada(conn, q["id"])
+            qs.append({"nombre": q["nombre"], "partidos": q["n"], "arrancada": arr, "pozo": None if arr else _pozo(conn, q)})
         return {"grupo": g["nombre"], "participantes": n, "quinielas": qs,
                 "quiniela": {"nombre": qs[0]["nombre"], "partidos": qs[0]["partidos"]} if qs else None}
 
@@ -266,8 +281,9 @@ def _rutas(app: FastAPI):
             qs = [dict(r) for r in conn.execute(
                 """SELECT q.id, q.nombre, q.estado,
                           (SELECT COUNT(*) FROM quiniela_partidos qp WHERE qp.quiniela_id=q.id) AS partidos,
-                          (SELECT COUNT(*) FROM pronosticos pr WHERE pr.quiniela_id=q.id AND pr.usuario_id=?) AS mis_picks
-                   FROM quinielas q WHERE q.grupo_id=? ORDER BY (q.estado='cerrada'), q.id DESC""", (u["id"], g["id"]))]
+                          (SELECT COUNT(*) FROM pronosticos pr WHERE pr.quiniela_id=q.id AND pr.usuario_id=?) AS mis_picks,
+                          EXISTS(SELECT 1 FROM participaciones pa WHERE pa.quiniela_id=q.id AND pa.usuario_id=?) AS participa
+                   FROM quinielas q WHERE q.grupo_id=? ORDER BY (q.estado='cerrada'), q.id DESC""", (u["id"], u["id"], g["id"]))]
             activas = [q for q in qs if q["estado"] != "cerrada"]
             terminada = next((q for q in qs if q["estado"] == "cerrada"), None)
             grupos.append({"id": g["id"], "nombre": g["nombre"], "rol": g["rol"],
@@ -323,7 +339,8 @@ def _rutas(app: FastAPI):
     @app.get("/api/grupos/{gid}/miembros")
     def miembros(gid: int, conn=Depends(db), u=Depends(usuario)):
         _exigir_admin(conn, gid, u)
-        return [dict(r) for r in conn.execute(
+        ult = conn.execute("SELECT id FROM quinielas WHERE grupo_id=? ORDER BY id DESC LIMIT 1", (gid,)).fetchone()
+        return [dict(r, nuevo=bool(ult) and not _participa(conn, ult[0], r["id"])) for r in conn.execute(
             """SELECT u.id, u.nombre, m.rol, m.unido_utc FROM miembros m JOIN usuarios u ON u.id=m.usuario_id
                WHERE m.grupo_id=? ORDER BY CASE m.rol WHEN 'dueno' THEN 0 WHEN 'coadmin' THEN 1 ELSE 2 END, u.nombre""",
             (gid,))]
@@ -481,8 +498,12 @@ def _rutas(app: FastAPI):
         for i, pid in enumerate(sorted(ids, key=lambda x: orden[x])):
             conn.execute("INSERT INTO quiniela_partidos (quiniela_id, partido_id, es_estelar, orden) VALUES (?,?,?,?)",
                          (qid, pid, int(pid == datos.estelar), i))
-        for m in conn.execute("SELECT usuario_id FROM miembros WHERE grupo_id=?", (gid,)).fetchall():
-            _asegurar_participacion(conn, qid, m[0])
+        miembros_ids = [m[0] for m in conn.execute("SELECT usuario_id FROM miembros WHERE grupo_id=?", (gid,))]
+        elegidos = miembros_ids if datos.participantes is None else [x for x in miembros_ids if x in set(datos.participantes)]
+        if not elegidos:
+            raise HTTPException(422, "Elige al menos a una persona que participe.")
+        for uid in elegidos:
+            _asegurar_participacion(conn, qid, uid)
         recalcular_quiniela(conn, qid)
         _bitacora(conn, gid, u["id"], "crear_quiniela", qid, datos.nombre)
         return {"id": qid}
@@ -511,13 +532,18 @@ def _rutas(app: FastAPI):
                            (qid, u["id"])).fetchone()
         part = conn.execute("SELECT pagado FROM participaciones WHERE quiniela_id=? AND usuario_id=?",
                             (qid, u["id"])).fetchone()
-        return {"id": qid, "nombre": q["nombre"], "tipo": q["tipo"], "estado": q["estado"],
-                "cuota_texto": q["cuota_texto"], "pozo": _pozo(conn, q, rol in ADMINS or bool(u["es_superadmin"])),
+        participa = part is not None
+        es_adm = rol in ADMINS or bool(u["es_superadmin"])
+        if not participa:
+            for d in partidos:
+                d["editable"] = False
+        return {"id": qid, "nombre": q["nombre"], "tipo": q["tipo"], "estado": q["estado"], "participa": participa,
+                "cuota_texto": q["cuota_texto"], "pozo": _pozo(conn, q, es_adm) if participa or es_adm else None,
                 "grupo": {"id": q["grupo_id"], "nombre": g["nombre"]},
                 "rol": rol, "es_admin": rol in ADMINS or bool(u["es_superadmin"]),
                 "partidos": partidos, "llenos": len([p for p in partidos if p["mi_pick"]]),
                 "mi_desempate": dict(des) if des else None,
-                "desempate_editable": bool(estelar and estelar["editable"]),
+                "desempate_editable": bool(participa and estelar and estelar["editable"]),
                 "pagado": bool(part and part[0]), "ahora_utc": a_iso(ahora)}
 
     @app.put("/api/quinielas/{qid}/cuota")
@@ -547,9 +573,10 @@ def _rutas(app: FastAPI):
                             WHERE qp.quiniela_id=? AND qp.partido_id=?""", (qid, datos.partido_id)).fetchone()
         if not p:
             raise HTTPException(404, "Ese partido no es de esta quiniela.")
+        if not _participa(conn, qid, u["id"]):
+            raise HTTPException(403, "No participas en esta jornada. ¡Nos vemos en la siguiente!")
         if q["estado"] == "cerrada" or not puede_editar(dict(p), ahora_utc()):
             raise HTTPException(409, "Este partido ya empezó: tu pick quedó cerrado.")
-        _asegurar_participacion(conn, qid, u["id"])
         previo = conn.execute("SELECT pick FROM pronosticos WHERE quiniela_id=? AND usuario_id=? AND partido_id=?",
                               (qid, u["id"], datos.partido_id)).fetchone()
         previo = previo[0] if previo else None
@@ -576,7 +603,8 @@ def _rutas(app: FastAPI):
                             WHERE qp.quiniela_id=? AND qp.es_estelar=1""", (qid,)).fetchone()
         if not p or q["estado"] == "cerrada" or not puede_editar(dict(p), ahora_utc()):
             raise HTTPException(409, "El partido estelar ya empezó: el marcador quedó cerrado.")
-        _asegurar_participacion(conn, qid, u["id"])
+        if not _participa(conn, qid, u["id"]):
+            raise HTTPException(403, "No participas en esta jornada. ¡Nos vemos en la siguiente!")
         conn.execute("""INSERT INTO desempates (quiniela_id, usuario_id, goles_local, goles_visitante) VALUES (?,?,?,?)
                         ON CONFLICT(quiniela_id, usuario_id) DO UPDATE SET goles_local=excluded.goles_local,
                         goles_visitante=excluded.goles_visitante, actualizado_utc=strftime('%Y-%m-%dT%H:%M:%SZ','now')""",
@@ -601,7 +629,9 @@ def _rutas(app: FastAPI):
             """SELECT p.estado FROM quiniela_partidos qp JOIN partidos p ON p.id=qp.partido_id
                WHERE qp.quiniela_id=?""", (qid,))]
         es_admin = _rol(conn, q["grupo_id"], u) in ADMINS or bool(u["es_superadmin"])
-        return {"quiniela": {"id": qid, "nombre": q["nombre"], "estado": q["estado"]}, "pozo": _pozo(conn, q, es_admin),
+        ve_pozo = es_admin or _participa(conn, qid, u["id"])
+        return {"quiniela": {"id": qid, "nombre": q["nombre"], "estado": q["estado"]},
+                "pozo": _pozo(conn, q, es_admin) if ve_pozo else None,
                 "terminados": sum(e == "final" for e in estados), "en_juego": sum(e == "en_juego" for e in estados),
                 "total": len(estados), "provisional": any(f["provisional"] for f in filas) if filas else True,
                 "filas": filas}

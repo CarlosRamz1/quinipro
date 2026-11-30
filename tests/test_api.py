@@ -163,6 +163,38 @@ class TestFlujoCompleto(unittest.TestCase):
         self.assertNotIn("total", self.c.get(f"/api/quinielas/{qid}", headers=self.h(beto)).json()["pozo"])
         self.assertEqual(self.c.get(f"/api/quinielas/{qid}", headers=self.h(dueno)).json()["pozo"]["total"], 100)
 
+    def test_llegar_tarde_y_elegir_participantes(self):
+        gid, qid, dueno = self._grupo_con_quiniela()
+        inv = self.c.get(f"/api/grupos/{gid}", headers=self.h(dueno)).json()["codigo_invitacion"]
+        beto = self.c.post("/api/unirse", json={"codigo": inv, "nombre": "Beto Pérez"}).json()["token"]
+        self.assertTrue(self.c.get(f"/api/quinielas/{qid}", headers=self.h(beto)).json()["participa"])  # a tiempo
+        # Arranca el primer partido: quien llega ya no entra a esta quiniela
+        self.conn.execute("UPDATE partidos SET estado='en_juego', inicio_utc=? WHERE id=?",
+                          (a_iso(ahora_utc() - timedelta(minutes=5)), self.pids[0]))
+        self.conn.commit()
+        self.assertTrue(self.c.get(f"/api/invitacion/{inv}").json()["quinielas"][0]["arrancada"])
+        caro = self.c.post("/api/unirse", json={"codigo": inv, "nombre": "Caro Ruiz"}).json()["token"]
+        q = self.c.get(f"/api/quinielas/{qid}", headers=self.h(caro)).json()
+        self.assertFalse(q["participa"])
+        self.assertIsNone(q["pozo"])
+        self.assertFalse(any(p["editable"] for p in q["partidos"]))
+        r = self.c.put(f"/api/quinielas/{qid}/picks", headers=self.h(caro), json={"partido_id": self.pids[2], "pick": "L"})
+        self.assertEqual(r.status_code, 403)
+        self.assertEqual(self.c.get(f"/api/quinielas/{qid}/tabla", headers=self.h(caro)).status_code, 200)  # sí ve la tabla
+        self.assertEqual(len(self.c.get(f"/api/quinielas/{qid}/tabla", headers=self.h(dueno)).json()["filas"]), 2)
+        # Siguiente quiniela: Caro sale como "nuevo" y el admin decide
+        ms = self.c.get(f"/api/grupos/{gid}/miembros", headers=self.h(dueno)).json()
+        caro_id = next(m["id"] for m in ms if m["nombre"] == "Caro Ruiz")
+        self.assertEqual([m["nombre"] for m in ms if m["nuevo"]], ["Caro Ruiz"])
+        sin_caro = [m["id"] for m in ms if m["id"] != caro_id]
+        r = self.c.post(f"/api/grupos/{gid}/quinielas", headers=self.h(dueno),
+                        json={"nombre": "Siguiente", "partidos": self.pids[2:], "estelar": self.pids[2], "participantes": sin_caro})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertFalse(self.c.get(f"/api/quinielas/{r.json()['id']}", headers=self.h(caro)).json()["participa"])
+        r = self.c.post(f"/api/grupos/{gid}/quinielas", headers=self.h(dueno),
+                        json={"nombre": "Otra", "partidos": self.pids[2:], "estelar": self.pids[2]})
+        self.assertTrue(self.c.get(f"/api/quinielas/{r.json()['id']}", headers=self.h(caro)).json()["participa"])
+
     def test_roles(self):
         gid, qid, dueno = self._grupo_con_quiniela()
         inv = self.c.get(f"/api/grupos/{gid}", headers=self.h(dueno)).json()["codigo_invitacion"]
