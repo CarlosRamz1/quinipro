@@ -108,7 +108,7 @@ function formCodigo(titulo = '¿Ya te habías unido? Escribe tu código de acces
     <div class="campo" style="flex-direction:row;gap:8px;margin:0"><input id="codigo-acceso" maxlength="8" placeholder="K7M4QX" autocapitalize="characters" spellcheck="false"
       style="flex:1;min-width:0;letter-spacing:.2em;text-transform:uppercase;font:600 20px 'Space Grotesk',sans-serif">
       <button class="boton" type="submit" style="width:auto;padding:0 20px">Entrar</button></div>
-    <small style="color:var(--gris);line-height:1.5">Lo ves al abrir otra vez el enlace de invitación donde te uniste (por ejemplo, en WhatsApp), o pídeselo al admin de tu grupo.</small></form>`;
+    <small style="color:var(--gris);line-height:1.5"><b style="color:var(--suave)">Pídele tu código al admin de tu grupo</b> (lo saca en Admin → Miembros). Son 6 letras y entras con tu misma cuenta y tus picks.</small></form>`;
 }
 document.addEventListener('submit', async (e) => {
   if (e.target.id !== 'form-codigo') return;
@@ -279,7 +279,7 @@ function vistaError(e) {
   if (e.status === 401) {
     localStorage.removeItem('qp_token'); S.token = null; S.yo = null;
     return pintar(`<div class="cuerpo" style="padding-top:80px;gap:20px"><h2 style="margin:0">Necesitas entrar de nuevo</h2>
-      <p style="color:var(--suave);margin:0;line-height:1.6">Abre otra vez el enlace de invitación donde te uniste para ver tu código, o pídeselo al admin de tu grupo.</p>${formCodigo('Escribe tu código de acceso')}</div>`, { nav: false });
+      <p style="color:var(--suave);margin:0;line-height:1.6">Pídele tu código de acceso al admin de tu grupo y escríbelo aquí. Entras con tu misma cuenta y tus picks.</p>${formCodigo('Escribe tu código de acceso')}</div>`, { nav: false });
   }
   pintar(`<div class="vacio"><h2>Ups</h2><p>${esc(e.message)}</p><p><a href="#/">Volver al inicio</a></p></div>`, { nav: !!S.token });
 }

@@ -396,7 +396,7 @@ def _rutas(app: FastAPI):
                          (codigo, a_iso(ahora_utc()))).fetchone()
         if not c:
             fallos.append(ahora_s)
-            raise HTTPException(404, "Ese código no existe o ya venció. Abre otra vez tu enlace de invitación para ver uno nuevo.")
+            raise HTTPException(404, "Ese código no existe o ya venció. Pídele uno nuevo al admin de tu grupo.")
         conn.execute("UPDATE codigos_acceso SET usado_utc=? WHERE codigo=?", (a_iso(ahora_utc()), codigo))
         token = nuevo_token()
         conn.execute("UPDATE usuarios SET token_hash=? WHERE id=?", (hash_token(token), c[0]))

@@ -128,6 +128,12 @@ La base local va en `%LOCALAPPDATA%\QuiniPro\quiniela.db` (fuera de OneDrive a p
   (`html{overflow:hidden}`), y el JS usa `document.body.scrollTop`, no `window.scrollY`.
 - El servidor manda `Cache-Control: no-cache` a html/css/js y el service worker pide con `cache:'no-cache'`,
   para que las actualizaciones lleguen al abrir la app.
+- **2/12/2026, sesiones perdidas al instalar:** la gente abre la invitación desde WhatsApp (su navegador
+  interno), se une ahí y luego instala; la app instalada no comparte esa sesión y pedía un enlace sin dónde
+  ponerlo. Arreglo: código de acceso de 6 letras (ver "Código de acceso"). Ojo: en Android, con la app ya
+  instalada, tocar otra vez el enlace lo abre **dentro de la app** (sin sesión), así que la persona no ve su
+  código: **el código lo da el admin** desde Admin → Miembros → "Nuevo enlace de acceso". Los textos de la
+  pantalla de código dicen "Pídele tu código al admin de tu grupo".
 - Probar la UI con Playwright + Chrome en el contenedor; las fuentes y escudos externos no cargan ahí (normal).
 
 ## 7. Diseño (sistema visual)
