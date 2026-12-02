@@ -5,6 +5,9 @@ URL: https://site.api.espn.com/apis/site/v2/sports/soccer/<codigo>/scoreboard[?d
 from __future__ import annotations
 
 import json
+import logging
+import socket
+import threading
 import urllib.error
 import urllib.request
 from datetime import date, timedelta
@@ -21,6 +24,51 @@ HEADERS = {
     "Accept-Language": "es-MX,es;q=0.9,en;q=0.8",
 }
 
+log = logging.getLogger(__name__)
+
+# Si ESPN bloquea la ruta normal (403), se prueban otras: forzar IPv4 y el otro servidor de ESPN.
+# La primera que funcione se recuerda para las siguientes consultas.
+HOST_ALT = "site.web.api.espn.com"
+_RUTAS = [("normal", False, None), ("ipv4", True, None), ("alterno", False, HOST_ALT), ("alterno-ipv4", True, HOST_ALT)]
+_ruta_buena: list = []
+_candado_ipv4 = threading.Lock()
+
+
+def _abrir(url: str, timeout: int) -> dict:
+    orden = _ruta_buena + [r for r in _RUTAS if r not in _ruta_buena]
+    ultimo = None
+    for ruta in orden:
+        nombre, ipv4, host = ruta
+        u = url.replace("site.api.espn.com", host) if host else url
+        req = urllib.request.Request(u, headers=HEADERS)
+        try:
+            if ipv4:
+                with _candado_ipv4:
+                    original = socket.getaddrinfo
+                    socket.getaddrinfo = lambda h, *a, **k: original(h, a[0] if a else k.get("port"), socket.AF_INET,
+                                                                     *a[2:] if len(a) > 2 else ())
+                    try:
+                        with urllib.request.urlopen(req, timeout=timeout) as r:
+                            data = json.load(r)
+                    finally:
+                        socket.getaddrinfo = original
+            else:
+                with urllib.request.urlopen(req, timeout=timeout) as r:
+                    data = json.load(r)
+            if _ruta_buena != [ruta]:
+                if nombre != "normal":
+                    log.warning("ESPN respondió por la ruta '%s'", nombre)
+                _ruta_buena[:] = [ruta]
+            return data
+        except urllib.error.HTTPError as e:
+            ultimo = e
+            if e.code != 403:
+                raise
+        except (urllib.error.URLError, TimeoutError, OSError) as e:
+            ultimo = e
+    raise ultimo
+
+
 _ANULADOS = {
     "STATUS_POSTPONED": "pospuesto",
     "STATUS_DELAYED": "pospuesto",
@@ -35,10 +83,8 @@ def descargar(codigo: str, dia: date | None = None, timeout: int = 15) -> dict:
     url = BASE.format(codigo=codigo)
     if dia:
         url += f"?dates={dia:%Y%m%d}"
-    req = urllib.request.Request(url, headers=HEADERS)
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
-            return json.load(r)
+        return _abrir(url, timeout)
     except (urllib.error.URLError, TimeoutError, OSError, ValueError) as e:
         raise ErrorFuente(f"ESPN {codigo} {dia or 'hoy'}: {e}") from e
 
@@ -82,10 +128,8 @@ RESUMEN = "https://site.api.espn.com/apis/site/v2/sports/soccer/{codigo}/summary
 
 
 def descargar_resumen(codigo: str, id_evento: str, timeout: int = 15) -> dict:
-    req = urllib.request.Request(RESUMEN.format(codigo=codigo, id=id_evento), headers=HEADERS)
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
-            return json.load(r)
+        return _abrir(RESUMEN.format(codigo=codigo, id=id_evento), timeout)
     except (urllib.error.URLError, TimeoutError, OSError, ValueError) as e:
         raise ErrorFuente(f"ESPN resumen {codigo}/{id_evento}: {e}") from e
 
