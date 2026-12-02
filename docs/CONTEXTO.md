@@ -64,6 +64,9 @@ y resultados que llegan solos.
   dio; los no usados se pueden cancelar; al borrar un grupo se borra también su enlace), corregir marcadores
   "por revisar", ver y borrar cualquier grupo. Los permisos dentro de un grupo (co-admin) se dan en
   Admin → Miembros y roles, no en el panel de súper admin.
+  **Entrar a cualquier grupo sin ser miembro:** botón "Abrir" en la lista de grupos del panel de súper admin; se ve
+  el aviso "Viendo como súper admin" y no sale en su tabla ni cuenta para su pozo (el servidor ya permitía todo;
+  faltaba la puerta en la interfaz). No hay que hacerse co-admin de grupos ajenos: eso te vuelve participante.
 - **Instalar en mi celular:** detecta Android / iPhone Safari / iPhone en otro navegador / computadora y
   muestra pasos con dibujitos; tarjeta en la Jornada que se puede posponer 7 días.
 - **Barra de navegación flotante** tipo cápsula con efecto vidrio; la sección activa es una píldora lima.

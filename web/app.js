@@ -440,7 +440,8 @@ function pintarJornada(arriba) {
         <a class="boton sec" href="#/q/${q.id}/tabla" style="width:auto;min-height:40px">Ver tabla</a></section>` : '';
 
   let banner = '';
-  if (q.participa === false) banner = fueraMsg;
+  if (q.participa === false && q.rol === 'superadmin') banner = avisoSuper();
+  else if (q.participa === false) banner = fueraMsg;
   else if (q.estado === 'cerrada') banner = `<a class="aviso verde" href="#/q/${q.id}/tabla"><b>Quiniela terminada</b><span style="margin-left:auto;color:var(--lima)">Ver tabla</span></a>`;
   else if (sig) banner = `<div class="aviso">${IC.reloj}<div style="display:flex;flex-direction:column;gap:2px"><b>${esc(sig.local)} vs ${esc(sig.visitante)} cierra en ${faltan(sig.inicio_utc)}</b><span>Cada partido se bloquea a su pitazo inicial</span></div></div>`;
 
@@ -613,6 +614,7 @@ async function vistaPartido(qid, pid) {
 
 // ------------------------------------------------------------------ admin del grupo
 
+const avisoSuper = () => `<section class="aviso verde" style="gap:10px;align-items:center">${IC.ajustes || ''}<span style="font-size:13px;line-height:1.45"><b>Viendo como súper admin.</b> No eres miembro de este grupo: no sales en su tabla ni cuentas para el pozo.</span></section>`;
 async function vistaAdmin(gid, qidSel) {
   await asegurarYo();
   const g = await api('/grupos/' + gid);
@@ -630,6 +632,7 @@ async function vistaAdmin(gid, qidSel) {
     const vis = pagos.filter((p) => (filtro === 'todos' || (filtro === 'pend' ? !p.pagado : p.pagado)) && (!busca || p.nombre.toLowerCase().includes(busca)));
     const estadoQ = q ? { abierta: ['Abierta', 'var(--sup2)', 'var(--suave)'], en_juego: ['En juego', '#2A1A12', '#FF9A70'], cerrada: ['Terminada', 'var(--lima-osc)', 'var(--lima)'] }[q.estado] : null;
     pintar(cabecera('Admin', null, { grupo: g.nombre, avatar: false }) + `<div class="cuerpo">
+      ${g.rol === 'superadmin' ? avisoSuper() : ''}
       <section class="tarjeta" style="padding:16px">
         ${q ? `<div class="fila-meta"><span style="font-weight:600;letter-spacing:.04em">QUINIELA ACTUAL</span><span style="padding:4px 10px;border-radius:999px;font-weight:600;background:${estadoQ[1]};color:${estadoQ[2]}">${estadoQ[0]}</span></div>
           <a href="#/q/${q.id}" style="font:700 20px 'Space Grotesk',sans-serif;color:var(--texto)">${esc(q.nombre)}</a>
@@ -933,6 +936,7 @@ async function vistaSuper() {
         <button class="boton sec" type="button" data-anular="${p.id}" style="width:auto">Anular</button></div></section>`).join('') || '<p class="nota" style="text-align:left">Nada por revisar.</p>'}
     <span class="titulo-sec">Grupos (${grupos.length})</span>
     <ul class="lista">${grupos.map((g) => `<li style="padding:10px"><span class="nom"><a href="#/g/${g.id}/admin" style="color:var(--texto)">${esc(g.nombre)}</a><br><small style="color:var(--gris)">${g.miembros} miembros · dueño: ${esc(g.dueno || '—')}</small></span>
+      <a class="boton sec" href="#/g/${g.id}/admin" style="width:auto;min-height:40px;font-size:13px;padding:0 16px">Abrir</a>
       <button class="boton sec" type="button" data-borrar-g="${g.id}" style="width:auto;min-height:40px;font-size:13px;color:var(--baja)">Borrar</button></li>`).join('') || '<li><span class="nom" style="color:var(--gris)">Sin grupos</span></li>'}</ul>
     <span class="titulo-sec">Enlaces que has generado</span>
     <ul class="lista">${codigos.map((c) => `<li style="padding:10px"><span class="nom">${esc(c.nota || 'Sin nota')}<br><small style="color:var(--gris)">${c.usado_por ? 'Usado por ' + esc(c.usado_por) : 'Sin usar'}</small></span>
