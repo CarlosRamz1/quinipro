@@ -115,6 +115,9 @@ La base local va en `%LOCALAPPDATA%\QuiniPro\quiniela.db` (fuera de OneDrive a p
 - El scoreboard de ESPN **no trae goles por tiempo**; para prórroga se consulta
   `/summary?event=ID` (`header.competitions[0].competitors[].linescores[].displayValue`).
   Si aun así no hay desglose, el partido queda "por revisar" para el súper admin.
+- **2/12/2026: ESPN empezó a responder 403 al VPS** (desde otras redes sí responde; no era el User-Agent).
+  `site.web.api.espn.com` (mismo API, otro servidor) sí responde: el robot prueba normal → IPv4 → alterno →
+  alterno IPv4 y recuerda la ruta que funcionó (log "ESPN respondió por la ruta 'alterno'").
 - ESPN agrupa los días en horario de EE. UU.: se consultan el día del partido y el anterior.
 - SQLite con FastAPI: `check_same_thread=False` (la conexión se abre y usa en hilos distintos).
 - SQLite dentro de OneDrive da errores de disco: usar `QUINIELA_DB` fuera de OneDrive.
