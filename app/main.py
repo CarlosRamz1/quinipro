@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import sqlite3
+import time
 import unicodedata
 from datetime import timedelta
 from pathlib import Path
@@ -124,6 +125,20 @@ def _pozo(conn, q, ver_siempre: bool = False):
     return d
 
 
+HORAS_CODIGO = 24
+_intentos_canje: dict[str, list[float]] = {}
+
+
+def _codigo_acceso(conn, uid: int) -> dict:
+    """Código de 6 letras para entrar con esta cuenta desde otro lado (la app instalada). Un uso, 24 h."""
+    conn.execute("DELETE FROM codigos_acceso WHERE usuario_id=? AND usado_utc IS NULL", (uid,))
+    conn.execute("DELETE FROM codigos_acceso WHERE expira_utc < ?", (a_iso(ahora_utc()),))
+    codigo = nuevo_codigo(6)
+    expira = a_iso(ahora_utc() + timedelta(hours=HORAS_CODIGO))
+    conn.execute("INSERT INTO codigos_acceso (codigo, usuario_id, expira_utc) VALUES (?,?,?)", (codigo, uid, expira))
+    return {"codigo": codigo, "expira_utc": expira}
+
+
 def _asegurar_participacion(conn, qid: int, uid: int):
     conn.execute("INSERT OR IGNORE INTO participaciones (quiniela_id, usuario_id) VALUES (?,?)", (qid, uid))
 
@@ -165,6 +180,10 @@ def _participa(conn, qid: int, uid: int) -> bool:
 
 
 # ---------------------------------------------------------------- modelos de entrada
+
+class Canjear(BaseModel):
+    codigo: str = Field(..., max_length=20)
+
 
 class Unirse(BaseModel):
     codigo: str
@@ -242,8 +261,8 @@ def _rutas(app: FastAPI):
             for (otro,) in conn.execute("""SELECT u.nombre FROM miembros m JOIN usuarios u ON u.id=m.usuario_id
                                            WHERE m.grupo_id=?""", (g["id"],)):
                 if _clave_nombre(otro) == clave:
-                    raise HTTPException(409, f"Ya hay alguien llamado {otro} en el grupo. Si eres tú, pide al admin "
-                                             "un nuevo enlace de acceso; si no, agrega tu apellido.")
+                    raise HTTPException(409, f"Ya hay alguien llamado {otro} en el grupo. Si eres tú, escribe abajo "
+                                             "tu código de acceso; si no, agrega tu apellido.")
             token = nuevo_token()
             uid = conn.execute("INSERT INTO usuarios (nombre, token_hash) VALUES (?,?)",
                                (_nombre_valido(datos.nombre), hash_token(token))).lastrowid
@@ -358,6 +377,31 @@ def _rutas(app: FastAPI):
         _bitacora(conn, gid, u["id"], "cambiar_rol", uid, datos.rol)
         return {"ok": True}
 
+    @app.post("/api/acceso/codigo")
+    def pedir_codigo(conn=Depends(db), u=Depends(usuario)):
+        return _codigo_acceso(conn, u["id"])
+
+    @app.post("/api/acceso/canjear")
+    def canjear_codigo(datos: Canjear, request: Request, conn=Depends(db)):
+        # Freno a quien intente adivinar códigos: 15 intentos fallidos por IP cada 10 minutos.
+        ip = request.headers.get("x-forwarded-for", request.client.host if request.client else "?").split(",")[0].strip()
+        ahora_s = time.time()
+        fallos = [t for t in _intentos_canje.get(ip, []) if ahora_s - t < 600]
+        _intentos_canje[ip] = fallos
+        if len(fallos) >= 15:
+            raise HTTPException(429, "Demasiados intentos. Espera unos minutos.")
+        codigo = "".join(datos.codigo.split()).upper().replace("-", "")
+        c = conn.execute("""SELECT c.usuario_id, u.nombre FROM codigos_acceso c JOIN usuarios u ON u.id=c.usuario_id
+                            WHERE c.codigo=? AND c.usado_utc IS NULL AND c.expira_utc>=?""",
+                         (codigo, a_iso(ahora_utc()))).fetchone()
+        if not c:
+            fallos.append(ahora_s)
+            raise HTTPException(404, "Ese código no existe o ya venció. Abre otra vez tu enlace de invitación para ver uno nuevo.")
+        conn.execute("UPDATE codigos_acceso SET usado_utc=? WHERE codigo=?", (a_iso(ahora_utc()), codigo))
+        token = nuevo_token()
+        conn.execute("UPDATE usuarios SET token_hash=? WHERE id=?", (hash_token(token), c[0]))
+        return {"token": token, "nombre": c[1]}
+
     @app.post("/api/grupos/{gid}/miembros/{uid}/acceso")
     def nuevo_acceso(gid: int, uid: int, conn=Depends(db), u=Depends(usuario)):
         """Rescate: nuevo enlace de acceso para alguien que perdió su sesión (misma cuenta y picks)."""
@@ -380,7 +424,7 @@ def _rutas(app: FastAPI):
         token = nuevo_token()
         conn.execute("UPDATE usuarios SET token_hash=? WHERE id=?", (hash_token(token), uid))
         _bitacora(conn, gid, u["id"], "nuevo_acceso", uid)
-        return {"token": token, "nombre": objetivo["nombre"]}
+        return {"token": token, "nombre": objetivo["nombre"], **_codigo_acceso(conn, uid)}
 
     @app.post("/api/grupos/{gid}/transferir")
     def transferir(gid: int, datos: Transferir, conn=Depends(db), u=Depends(usuario)):

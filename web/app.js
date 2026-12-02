@@ -101,6 +101,46 @@ function iconoConAcceso() {
   const link = document.querySelector('link[rel="manifest"]');
   if (link) link.href = URL.createObjectURL(new Blob([JSON.stringify(m)], { type: 'application/manifest+json' }));
 }
+// ---- Código de acceso (6 letras): pasa tu cuenta a la app instalada o la rescata
+function formCodigo(titulo = '¿Ya te habías unido? Escribe tu código de acceso') {
+  return `<form id="form-codigo" class="tarjeta" style="padding:16px;gap:10px" autocomplete="off">
+    <label for="codigo-acceso" style="font-weight:600;font-size:15px">${titulo}</label>
+    <div class="campo" style="flex-direction:row;gap:8px;margin:0"><input id="codigo-acceso" maxlength="8" placeholder="K7M4QX" autocapitalize="characters" spellcheck="false"
+      style="flex:1;min-width:0;letter-spacing:.2em;text-transform:uppercase;font:600 20px 'Space Grotesk',sans-serif">
+      <button class="boton" type="submit" style="width:auto;padding:0 20px">Entrar</button></div>
+    <small style="color:var(--gris);line-height:1.5">Lo ves al abrir otra vez el enlace de invitación donde te uniste (por ejemplo, en WhatsApp), o pídeselo al admin de tu grupo.</small></form>`;
+}
+document.addEventListener('submit', async (e) => {
+  if (e.target.id !== 'form-codigo') return;
+  e.preventDefault(); e.stopPropagation();
+  const btn = e.target.querySelector('button'); btn.disabled = true;
+  try {
+    const r = await api('/acceso/canjear', { metodo: 'POST', datos: { codigo: document.getElementById('codigo-acceso').value } });
+    guardarToken(r.token); S.yo = null;
+    localStorage.removeItem('qp_invitacion');
+    iconoConAcceso();
+    aviso(`¡Listo, ${r.nombre}! Ya estás dentro.`);
+    location.replace('#/'); navegar();
+  } catch (err) { aviso(err.message); btn.disabled = false; }
+}, true);
+const enAppAjena = () => /WhatsApp|FBAN|FBAV|Instagram|Line\/|; wv\)/i.test(navigator.userAgent);
+function tarjetaCodigo(c, { abrirChrome = false } = {}) {
+  const chrome = abrirChrome && /Android/i.test(navigator.userAgent) && enAppAjena()
+    ? `<a class="boton sec" href="intent://${location.host}/?c=${c.codigo}#Intent;scheme=https;package=com.android.chrome;end">${IC.flecha}Abrir en Chrome</a>
+       <small style="color:var(--gris)">Estás dentro de WhatsApp u otra app. Ábrela en Chrome para instalarla; entras sin escribir nada.</small>` : '';
+  return `<section class="tarjeta" style="padding:16px;gap:10px;border-color:var(--lima-borde)">
+    <span style="font-size:13px;color:var(--suave)">Tu código para la app</span>
+    <b style="font:700 32px 'Space Grotesk',sans-serif;letter-spacing:.18em;color:var(--lima)">${c.codigo}</b>
+    <small style="color:var(--suave);line-height:1.5">Guárdalo: al abrir la app instalada por primera vez te lo va a pedir. Vale 24 horas y sirve una vez.</small>
+    <button class="boton sec" type="button" data-copiar-codigo="${c.codigo}">Copiar código</button>${chrome}</section>`;
+}
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-copiar-codigo]');
+  if (!b) return;
+  e.stopPropagation();
+  try { await navigator.clipboard.writeText(b.dataset.copiarCodigo); aviso('Código copiado.'); } catch { aviso('Anótalo: ' + b.dataset.copiarCodigo); }
+}, true);
+
 function avisoInstalarVisible() {
   if (instalada() || plataforma() === 'escritorio') return false;
   const hasta = +localStorage.getItem('qp_instalar_despues') || 0;
@@ -238,7 +278,8 @@ window.addEventListener('hashchange', navegar);
 function vistaError(e) {
   if (e.status === 401) {
     localStorage.removeItem('qp_token'); S.token = null; S.yo = null;
-    return pintar(`<div class="vacio"><h2>Necesitas entrar de nuevo</h2><p>Abre tu enlace personal, o pídele al admin de tu grupo un nuevo enlace de acceso (Admin → Miembros).</p></div>`, { nav: false });
+    return pintar(`<div class="cuerpo" style="padding-top:80px;gap:20px"><h2 style="margin:0">Necesitas entrar de nuevo</h2>
+      <p style="color:var(--suave);margin:0;line-height:1.6">Abre otra vez el enlace de invitación donde te uniste para ver tu código, o pídeselo al admin de tu grupo.</p>${formCodigo('Escribe tu código de acceso')}</div>`, { nav: false });
   }
   pintar(`<div class="vacio"><h2>Ups</h2><p>${esc(e.message)}</p><p><a href="#/">Volver al inicio</a></p></div>`, { nav: !!S.token });
 }
@@ -252,7 +293,8 @@ async function vistaInicio(siempreLista) {
     return pintar(`<div class="cuerpo" style="padding-top:80px;gap:24px">
       <span class="avatar" style="width:64px;height:64px;border-radius:20px;background:var(--lima);color:var(--fondo);font:italic 800 28px Kanit,sans-serif" aria-hidden="true">QP</span>
       <h1 style="margin:0;font:700 34px/1.1 'Space Grotesk',sans-serif">Bienvenido a <span class="qp">QuiniPro</span></h1>
-      <p style="color:var(--suave);line-height:1.6;margin:0">Para entrar necesitas el enlace de invitación de tu grupo. Pídeselo a quien organiza la quiniela.</p></div>`, { nav: false });
+      <p style="color:var(--suave);line-height:1.6;margin:0">Para unirte necesitas el enlace de invitación de tu grupo. Pídeselo a quien organiza la quiniela.</p>
+      ${formCodigo()}</div>`, { nav: false });
   }
   const yo = await api('/yo');
   S.yo = yo.usuario;
@@ -283,6 +325,7 @@ async function vistaUnirse(codigo) {
   const inv = await api('/invitacion/' + codigo).catch((e) => { localStorage.removeItem('qp_invitacion'); throw e; });
   if (S.token) await asegurarYo().catch(() => null);
   if (!S.token) localStorage.setItem('qp_invitacion', codigo);
+  const miCodigo = S.yo && !instalada() ? await api('/acceso/codigo', { metodo: 'POST' }).catch(() => null) : null;
   pintar(`<div class="cuerpo" style="padding-top:calc(56px + env(safe-area-inset-top));gap:28px;min-height:90vh">
     <div style="display:flex;align-items:center;gap:12px">
       <span class="avatar" style="width:56px;height:56px;border-radius:18px;background:var(--lima);color:var(--fondo);font:italic 800 26px Kanit,sans-serif" aria-hidden="true">QP</span>
@@ -301,9 +344,12 @@ async function vistaUnirse(codigo) {
         <label for="nombre">Tu nombre</label>
         <input id="nombre" name="nombre" autocomplete="name" placeholder="Nombre y apellido" required minlength="2" maxlength="40">
         <small>Así aparecerás en la tabla. Sin contraseñas: te reconocemos en este teléfono.</small></div>`}
-      <button class="boton" type="submit">Entrar a la quiniela ${IC.flecha}</button></form></div>`, { nav: false });
+      <button class="boton" type="submit">Entrar a la quiniela ${IC.flecha}</button></form>
+    ${miCodigo ? `<div style="display:flex;flex-direction:column;gap:8px"><span style="font-size:14px;color:var(--suave)">¿Instalaste la app y te pide entrar? Escribe este código en la app:</span>${tarjetaCodigo(miCodigo, { abrirChrome: true })}</div>` : ''}
+    ${S.yo ? '' : `<div id="zona-codigo">${formCodigo()}</div>`}</div>`, { nav: false });
   $app.onsubmit = async (e) => {
     e.preventDefault();
+    if (e.target.id !== 'f') return;
     const btn = e.target.querySelector('button'); btn.disabled = true;
     try {
       const r = await api('/unirse', { metodo: 'POST', datos: { codigo, nombre: e.target.nombre?.value } });
@@ -311,7 +357,10 @@ async function vistaUnirse(codigo) {
       localStorage.removeItem('qp_invitacion');
       iconoConAcceso();
       location.hash = '#/';
-    } catch (err) { aviso(err.message); btn.disabled = false; }
+    } catch (err) {
+      aviso(err.message); btn.disabled = false;
+      if (err.status === 409) { const z = document.getElementById('codigo-acceso'); if (z) { z.scrollIntoView({ block: 'center' }); z.focus(); } }
+    }
   };
 }
 
@@ -766,8 +815,12 @@ async function vistaMiembros(gid) {
       else if (b.dataset.acceso) {
         if (!confirmado(b)) return;
         const r = await api(`/grupos/${gid}/miembros/${b.dataset.acceso}/acceso`, { metodo: 'POST' });
-        await copiar(`${location.origin}/#/entrar/${r.token}`, `Acceso a QuiniPro de ${r.nombre}`);
-        return aviso(`Enlace de ${r.nombre} listo. Mándaselo solo a esa persona.`);
+        b.closest('.tarjeta, li, div').insertAdjacentHTML('beforeend', `<div class="aviso verde" style="flex-direction:column;align-items:flex-start;gap:4px;width:100%">
+          <span style="font-size:13px;color:var(--suave)">Código para la app de ${esc(r.nombre)} (vale 24 h, un uso):</span>
+          <b style="font:700 26px 'Space Grotesk',sans-serif;letter-spacing:.18em;color:var(--lima)">${r.codigo}</b>
+          <span style="font-size:12px;color:var(--gris)">Díctaselo o mándaselo. Lo escribe al abrir la app. También copiamos su enlace.</span></div>`);
+        await copiar(`${location.origin}/#/entrar/${r.token}`, `Acceso a QuiniPro de ${r.nombre}`).catch(() => {});
+        return aviso(`Código de ${r.nombre}: ${r.codigo}`);
       }
       else if (b.dataset.sacar) { if (!confirmado(b)) return; await api(`/grupos/${gid}/miembros/${b.dataset.sacar}`, { metodo: 'DELETE' }); }
       else return;
@@ -811,6 +864,8 @@ async function vistaInstalar() {
   const pf = plataforma();
   const enlace = location.origin + '/';
   if (pf === 'ios' && S.token && !instalada()) { iconoConAcceso(); history.replaceState(null, '', '#/entrar/' + S.token); }
+  const miCodigo = S.token && !instalada() ? await api('/acceso/codigo', { metodo: 'POST' }).catch(() => null) : null;
+  const paso0 = miCodigo ? `<span class="titulo-sec" style="margin:0">Antes de instalar</span>${tarjetaCodigo(miCodigo, { abrirChrome: true })}<span class="titulo-sec" style="margin:0">Cómo instalar</span>` : '';
   let contenido;
   if (instalada()) {
     contenido = `<div class="aviso verde" style="flex-direction:column;align-items:flex-start;gap:6px"><b>Ya la tienes instalada</b>
@@ -842,7 +897,7 @@ async function vistaInstalar() {
   pintar(`<div style="padding:calc(12px + env(safe-area-inset-top)) 12px 0"><a href="${S.token ? '#/' : 'javascript:history.back()'}" aria-label="Volver" style="width:44px;height:44px;display:flex;align-items:center;justify-content:center;color:var(--texto)">${IC.atras}</a></div>
     <header class="cab" style="padding-top:0"><div><div class="marca"><b class="qp">QuiniPro</b></div><h1>Instalar en mi celular</h1>
       <div class="sub">${pf === 'android' ? 'Android' : pf.startsWith('ios') ? 'iPhone' : 'Computadora'} · tarda 10 segundos y no ocupa espacio</div></div></header>
-    <div class="cuerpo">${contenido}</div>`, { nav: !!S.token });
+    <div class="cuerpo">${pf === 'android' || pf.startsWith('ios') ? paso0 : ''}${contenido}</div>`, { nav: !!S.token });
   $app.onclick = async (e) => {
     const b = e.target.closest('button');
     if (!b) return;
@@ -918,5 +973,13 @@ async function vistaSuper() {
 // ------------------------------------------------------------------ arranque
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
-iconoConAcceso();
-navegar();
+(async () => {
+  const c = new URLSearchParams(location.search).get('c');
+  if (c) {
+    history.replaceState(null, '', '/' + location.hash);
+    try { const r = await api('/acceso/canjear', { metodo: 'POST', datos: { codigo: c } }); guardarToken(r.token); S.yo = null; localStorage.removeItem('qp_invitacion'); }
+    catch (err) { if (!S.token) aviso(err.message); }
+  }
+  iconoConAcceso();
+  navegar();
+})();

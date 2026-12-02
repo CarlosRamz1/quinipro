@@ -129,6 +129,14 @@ CREATE TABLE IF NOT EXISTS pronosticos (
     PRIMARY KEY (quiniela_id, usuario_id, partido_id)
 );
 
+-- Códigos cortos (6 letras) para pasar tu cuenta a la app instalada o rescatarla. Un solo uso, caducan.
+CREATE TABLE IF NOT EXISTS codigos_acceso (
+    codigo      TEXT PRIMARY KEY,
+    usuario_id  INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+    expira_utc  TEXT NOT NULL,
+    usado_utc   TEXT
+);
+
 -- Historial de cada cambio de pick (para resolver reclamos). antes/despues NULL = sin pick.
 CREATE TABLE IF NOT EXISTS historial_picks (
     id              INTEGER PRIMARY KEY,

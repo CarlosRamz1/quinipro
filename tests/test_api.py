@@ -195,6 +195,29 @@ class TestFlujoCompleto(unittest.TestCase):
                         json={"nombre": "Otra", "partidos": self.pids[2:], "estelar": self.pids[2]})
         self.assertTrue(self.c.get(f"/api/quinielas/{r.json()['id']}", headers=self.h(caro)).json()["participa"])
 
+    def test_codigo_de_acceso(self):
+        gid, qid, dueno = self._grupo_con_quiniela()
+        inv = self.c.get(f"/api/grupos/{gid}", headers=self.h(dueno)).json()["codigo_invitacion"]
+        beto = self.c.post("/api/unirse", json={"codigo": inv, "nombre": "Beto Pérez"}).json()["token"]
+        self.c.put(f"/api/quinielas/{qid}/picks", headers=self.h(beto), json={"partido_id": self.pids[0], "pick": "L"})
+        cod = self.c.post("/api/acceso/codigo", headers=self.h(beto)).json()["codigo"]
+        self.assertEqual(len(cod), 6)
+        # En la app instalada (sin sesión) escribe el código: misma cuenta y picks
+        r = self.c.post("/api/acceso/canjear", json={"codigo": cod.lower()[:3] + " " + cod.lower()[3:]})
+        self.assertEqual(r.status_code, 200, r.text)
+        app_tok = r.json()["token"]
+        self.assertEqual(self.c.get(f"/api/quinielas/{qid}", headers=self.h(app_tok)).json()["llenos"], 1)
+        # Un solo uso
+        self.assertEqual(self.c.post("/api/acceso/canjear", json={"codigo": cod}).status_code, 404)
+        # El rescate del admin también da código
+        uid = next(m["id"] for m in self.c.get(f"/api/grupos/{gid}/miembros", headers=self.h(dueno)).json() if m["nombre"] == "Beto Pérez")
+        cod2 = self.c.post(f"/api/grupos/{gid}/miembros/{uid}/acceso", headers=self.h(dueno)).json()["codigo"]
+        self.assertEqual(self.c.post("/api/acceso/canjear", json={"codigo": cod2}).json()["nombre"], "Beto Pérez")
+        # Muchos intentos fallidos se frenan
+        for _ in range(15):
+            self.c.post("/api/acceso/canjear", json={"codigo": "ZZZZZZ"})
+        self.assertEqual(self.c.post("/api/acceso/canjear", json={"codigo": "ZZZZZZ"}).status_code, 429)
+
     def test_roles(self):
         gid, qid, dueno = self._grupo_con_quiniela()
         inv = self.c.get(f"/api/grupos/{gid}", headers=self.h(dueno)).json()["codigo_invitacion"]
