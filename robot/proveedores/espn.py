@@ -14,7 +14,12 @@ from ..tiempo import a_iso, de_iso
 
 BASE = "https://site.api.espn.com/apis/site/v2/sports/soccer/{codigo}/scoreboard"
 # Ojo: ESPN responde 403 si el User-Agent contiene "Bot".
-HEADERS = {"User-Agent": "quiniela/1.0", "Accept": "application/json"}
+# 2/12/2026: desde el VPS, ESPN empezó a responder 403 a "quiniela/1.0"; se usa un navegador común.
+HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36",
+    "Accept": "application/json, text/plain, */*",
+    "Accept-Language": "es-MX,es;q=0.9,en;q=0.8",
+}
 
 _ANULADOS = {
     "STATUS_POSTPONED": "pospuesto",
