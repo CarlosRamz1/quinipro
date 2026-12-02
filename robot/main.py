@@ -34,7 +34,10 @@ def partidos_a_vigilar(conn):
         """SELECT p.*, c.apifootball_id, c.temporada_anual FROM partidos p
            JOIN competiciones c ON c.codigo = p.competicion
            WHERE p.manual = 0 AND p.estado IN ('programado', 'en_juego')
-             AND p.inicio_utc <= ? AND p.inicio_utc >= ?""",
+             AND p.inicio_utc <= ? AND p.inicio_utc >= ?
+             -- Solo lo que alguien está jugando: menos consultas a ESPN (2/12/2026, bloqueo por volumen)
+             AND EXISTS (SELECT 1 FROM quiniela_partidos qp JOIN quinielas q ON q.id = qp.quiniela_id
+                         WHERE qp.partido_id = p.id AND q.estado != 'cerrada')""",
         (a_iso(ahora + timedelta(minutes=2)), a_iso(ahora - timedelta(hours=5)))).fetchall()
 
 
@@ -98,6 +101,10 @@ def ciclo(una_vez: bool = False):
     conn = conectar()
     inicializar(conn)
     proxima_exploracion = ahora_utc()
+    fila = conn.execute("SELECT MAX(actualizado_utc) FROM competiciones WHERE activa=1").fetchone()
+    if fila and fila[0]:
+        proxima_exploracion = max(proxima_exploracion, de_iso(fila[0]) + CADA_EXPLORACION)
+        log.info("Última exploración: %s; la siguiente a las %s UTC", fila[0], a_iso(proxima_exploracion))
     ultimo_respaldo: dict = {}
     while True:
         try:

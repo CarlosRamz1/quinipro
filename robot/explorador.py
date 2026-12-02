@@ -22,6 +22,10 @@ def explorar(conn, dias: int = 10, codigos=None, descargador=espn.descargar,
     comps = conn.execute(sql).fetchall()
     if codigos:
         comps = [c for c in comps if c["codigo"] in codigos]
+    else:
+        # Ligas sin partidos próximos: basta una revisión al día (menos consultas a ESPN).
+        hace_un_dia = a_iso(ahora - timedelta(hours=23))
+        comps = [c for c in comps if c["activa"] or not c["actualizado_utc"] or c["actualizado_utc"] < hace_un_dia]
 
     resumen = []
     for c in comps:

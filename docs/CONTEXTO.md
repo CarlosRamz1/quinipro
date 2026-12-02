@@ -23,7 +23,7 @@ y resultados que llegan solos.
   `C:\Users\carl-\OneDrive\Documentos\AUTOMATA\QUINIELA`.
 - **Diseño de referencia:** lienzo de Claude Design "Quiniela · Diseño de pantallas"
   (https://claude.ai/artifact/C6WTV2xMZxZMv7gjBo2puC): Entrada, Jornada, Partido en vivo, Tabla, Admin y logo.
-- **Pruebas:** 32 automáticas (`python -m unittest -v`), incluyen datos reales de ESPN del 26/11/2026.
+- **Pruebas:** 34 automáticas (`python -m unittest -v`), incluyen datos reales de ESPN del 26/11/2026.
 
 ### Funciona hoy
 - Entrada por **enlace de invitación** + nombre (sin contraseñas; sesión con token, en BD solo el hash).
@@ -118,6 +118,11 @@ La base local va en `%LOCALAPPDATA%\QuiniPro\quiniela.db` (fuera de OneDrive a p
 - **2/12/2026: ESPN empezó a responder 403 al VPS** (desde otras redes sí responde; no era el User-Agent).
   `site.web.api.espn.com` (mismo API, otro servidor) sí responde: el robot prueba normal → IPv4 → alterno →
   alterno IPv4 y recuerda la ruta que funcionó (log "ESPN respondió por la ruta 'alterno'").
+- **Menos consultas a ESPN (2/12/2026):** en vivo solo se vigilan partidos que están en alguna quiniela no
+  cerrada; al reiniciar no se repite la exploración si se hizo hace < 6 h (se toma de
+  `competiciones.actualizado_utc`); ligas sin partidos próximos se revisan una vez al día; pausa mínima de 0.5 s
+  entre consultas (sin ráfagas). Sospecha: las ráfagas de ~150 consultas en cada redespliegue (≈20 en 4 días) y
+  vigilar ligas que nadie jugaba provocaron el 403.
 - ESPN agrupa los días en horario de EE. UU.: se consultan el día del partido y el anterior.
 - SQLite con FastAPI: `check_same_thread=False` (la conexión se abre y usa en hilos distintos).
 - SQLite dentro de OneDrive da errores de disco: usar `QUINIELA_DB` fuera de OneDrive.

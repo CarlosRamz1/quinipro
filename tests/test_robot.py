@@ -191,3 +191,45 @@ class TestDatosRealesESPN(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestMenosConsultas(unittest.TestCase):
+    """2/12/2026: ESPN bloqueó al VPS; el robot debe pedir solo lo necesario."""
+
+    def setUp(self):
+        self.conn = conectar(":memory:")
+        inicializar(self.conn)
+        ahora = datetime.now(timezone.utc)
+        self.conn.execute("UPDATE competiciones SET activa=0, actualizado_utc=?", (ahora.strftime("%Y-%m-%dT%H:%M:%SZ"),))
+        self.conn.execute("UPDATE competiciones SET activa=1 WHERE codigo='mex.1'")
+        base = dict(competicion="mex.1", estado="en_juego", inicio_utc=(ahora - timedelta(minutes=30)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                    goles_local=0, goles_visitante=0, goles_local_90=None, goles_visitante_90=None, minuto="30'",
+                    revisar=False, id_apifootball=None, fuente="espn", local_abrev="L", visitante_abrev="V",
+                    local_logo=None, visitante_logo=None)
+        self.en_quiniela, _, _ = guardar_partido(self.conn, dict(base, id_espn="A1", local="Toluca", visitante="Pumas"))
+        self.suelto, _, _ = guardar_partido(self.conn, dict(base, id_espn="A2", local="León", visitante="Atlas"))
+        self.conn.execute("INSERT INTO usuarios (id, nombre, token_hash) VALUES (1,'X','h')")
+        self.conn.execute("INSERT INTO grupos (id, nombre, codigo_invitacion, creado_por) VALUES (1,'G','INV1',1)")
+        self.conn.execute("INSERT INTO quinielas (id, grupo_id, nombre) VALUES (1,1,'Q')")
+        self.conn.execute("INSERT INTO quiniela_partidos (quiniela_id, partido_id, orden, es_estelar) VALUES (1,?,1,1)",
+                          (self.en_quiniela,))
+        self.conn.commit()
+
+    def test_solo_vigila_partidos_de_quinielas_activas(self):
+        from robot.main import partidos_a_vigilar
+        self.assertEqual([f["id"] for f in partidos_a_vigilar(self.conn)], [self.en_quiniela])
+        self.conn.execute("UPDATE quinielas SET estado='cerrada'")
+        self.assertEqual(partidos_a_vigilar(self.conn), [])
+
+    def test_ligas_inactivas_una_vez_al_dia(self):
+        llamadas = []
+        def desc(codigo, dia=None, **k):
+            llamadas.append(codigo)
+            return {"leagues": [], "events": []}
+        viejo = (datetime.now(timezone.utc) - timedelta(days=2)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        self.conn.execute("UPDATE competiciones SET actualizado_utc=? WHERE codigo='ger.1'", (viejo,))
+        self.conn.commit()
+        explorar(self.conn, dias=1, descargador=desc, resumidor=lambda *a, **k: {})
+        self.assertIn("mex.1", llamadas)
+        self.assertNotIn("ita.1", llamadas)   # revisada hace poco y sin partidos: se salta
+        self.assertIn("ger.1", llamadas)      # sin revisar hace más de un día: sí se revisa

@@ -8,6 +8,7 @@ import json
 import logging
 import socket
 import threading
+import time
 import urllib.error
 import urllib.request
 from datetime import date, timedelta
@@ -34,6 +35,19 @@ _ruta_buena: list = []
 _candado_ipv4 = threading.Lock()
 
 
+PAUSA = 0.5  # segundos mínimos entre consultas, para no hacer ráfagas
+_ultima_consulta = [0.0]
+_candado_pausa = threading.Lock()
+
+
+def _esperar_turno():
+    with _candado_pausa:
+        falta = _ultima_consulta[0] + PAUSA - time.monotonic()
+        if falta > 0:
+            time.sleep(falta)
+        _ultima_consulta[0] = time.monotonic()
+
+
 def _abrir(url: str, timeout: int) -> dict:
     orden = _ruta_buena + [r for r in _RUTAS if r not in _ruta_buena]
     ultimo = None
@@ -41,6 +55,7 @@ def _abrir(url: str, timeout: int) -> dict:
         nombre, ipv4, host = ruta
         u = url.replace("site.api.espn.com", host) if host else url
         req = urllib.request.Request(u, headers=HEADERS)
+        _esperar_turno()
         try:
             if ipv4:
                 with _candado_ipv4:
