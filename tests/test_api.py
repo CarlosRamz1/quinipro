@@ -218,6 +218,43 @@ class TestFlujoCompleto(unittest.TestCase):
             self.c.post("/api/acceso/canjear", json={"codigo": "ZZZZZZ"})
         self.assertEqual(self.c.post("/api/acceso/canjear", json={"codigo": "ZZZZZZ"}).status_code, 429)
 
+    def test_editar_quiniela(self):
+        gid, qid, dueno = self._grupo_con_quiniela()
+        inv = self.c.get(f"/api/grupos/{gid}", headers=self.h(dueno)).json()["codigo_invitacion"]
+        beto = self.c.post("/api/unirse", json={"codigo": inv, "nombre": "Beto Pérez"}).json()["token"]
+        q = self.c.get(f"/api/quinielas/{qid}", headers=self.h(dueno)).json()
+        ids = [p["id"] for p in q["partidos"]]
+        est = next(p["id"] for p in q["partidos"] if p["es_estelar"])
+        otro = next(i for i in ids if i != est)
+        self.c.put(f"/api/quinielas/{qid}/picks", headers=self.h(beto), json={"partido_id": otro, "pick": "L"})
+        self.c.put(f"/api/quinielas/{qid}/desempate", headers=self.h(beto), json={"goles_local": 2, "goles_visitante": 1})
+        # Un participante no puede editar
+        r = self.c.put(f"/api/quinielas/{qid}", headers=self.h(beto), json={"nombre": "X", "partidos": ids, "estelar": est})
+        self.assertEqual(r.status_code, 403)
+        # Cambiar estelar: se borran los marcadores de desempate y queda aviso
+        r = self.c.put(f"/api/quinielas/{qid}", headers=self.h(dueno), json={"nombre": "Jornada editada", "partidos": ids, "estelar": otro})
+        self.assertEqual(r.status_code, 200, r.text)
+        q = self.c.get(f"/api/quinielas/{qid}", headers=self.h(beto)).json()
+        self.assertEqual(q["nombre"], "Jornada editada")
+        self.assertIsNone(q["mi_desempate"])
+        self.assertIn("estelar", q["aviso"])
+        self.assertTrue(next(p for p in q["partidos"] if p["id"] == otro)["es_estelar"])
+        # Quitar un partido (no empezado) borra sus picks; no se puede quitar el estelar sin cambiarlo
+        r = self.c.put(f"/api/quinielas/{qid}", headers=self.h(dueno), json={"nombre": "Jornada editada", "partidos": [est], "estelar": otro})
+        self.assertEqual(r.status_code, 422)
+        r = self.c.put(f"/api/quinielas/{qid}", headers=self.h(dueno), json={"nombre": "Jornada editada", "partidos": [est], "estelar": est})
+        self.assertEqual(r.status_code, 200, r.text)
+        q = self.c.get(f"/api/quinielas/{qid}", headers=self.h(beto)).json()
+        self.assertEqual([p["id"] for p in q["partidos"]], [est])
+        self.assertEqual(q["llenos"], 0)
+        # Partido que ya empezó: no se puede quitar
+        self.conn.execute("UPDATE partidos SET estado='en_juego', inicio_utc=? WHERE id=?",
+                          (a_iso(ahora_utc() - timedelta(minutes=5)), est))
+        self.conn.commit()
+        nuevo = next(i for i in self.pids if i not in (est,))
+        r = self.c.put(f"/api/quinielas/{qid}", headers=self.h(dueno), json={"nombre": "Jornada editada", "partidos": [nuevo], "estelar": nuevo})
+        self.assertEqual(r.status_code, 409)
+
     def test_roles(self):
         gid, qid, dueno = self._grupo_con_quiniela()
         inv = self.c.get(f"/api/grupos/{gid}", headers=self.h(dueno)).json()["codigo_invitacion"]

@@ -215,6 +215,12 @@ class NuevaQuiniela(BaseModel):
     participantes: Optional[list[int]] = None   # None = todos los miembros
 
 
+class EditarQuiniela(BaseModel):
+    nombre: str = Field(..., min_length=1, max_length=60)
+    partidos: list[int] = Field(..., min_length=1, max_length=60)
+    estelar: int
+
+
 class Cuota(BaseModel):
     cuota: Optional[int] = Field(None, ge=0, le=1_000_000)
     mostrar_pozo: bool = True
@@ -552,6 +558,69 @@ def _rutas(app: FastAPI):
         _bitacora(conn, gid, u["id"], "crear_quiniela", qid, datos.nombre)
         return {"id": qid}
 
+    @app.put("/api/quinielas/{qid}")
+    def editar_quiniela(qid: int, datos: EditarQuiniela, conn=Depends(db), u=Depends(usuario)):
+        """Editar una quiniela ya creada. Solo se tocan partidos que no han empezado."""
+        q = _quiniela(conn, qid)
+        _exigir_admin(conn, q["grupo_id"], u)
+        if q["estado"] == "cerrada":
+            raise HTTPException(409, "Esta quiniela ya terminó: no se puede editar.")
+        ahora = ahora_utc()
+        actuales = {r["partido_id"]: r for r in conn.execute(
+            """SELECT qp.partido_id, qp.es_estelar, qp.orden, p.estado, p.inicio_utc, p.local, p.visitante
+               FROM quiniela_partidos qp JOIN partidos p ON p.id=qp.partido_id WHERE qp.quiniela_id=?""", (qid,))}
+        nuevos = list(dict.fromkeys(datos.partidos))
+        if datos.estelar not in nuevos:
+            raise HTTPException(422, "El partido estelar debe estar entre los partidos de la quiniela.")
+        quitar = [pid for pid in actuales if pid not in nuevos]
+        agregar = [pid for pid in nuevos if pid not in actuales]
+        for pid in quitar:
+            if _ya_empezo(actuales[pid], ahora):
+                raise HTTPException(409, f"{actuales[pid]['local']} vs {actuales[pid]['visitante']} ya empezó: no se puede quitar.")
+        filas_nuevas = conn.execute(f"SELECT * FROM partidos WHERE id IN ({','.join('?' * len(agregar))})", agregar).fetchall() if agregar else []
+        if len(filas_nuevas) != len(agregar):
+            raise HTTPException(422, "Algún partido no existe.")
+        if any(_ya_empezo(p, ahora) for p in filas_nuevas):
+            raise HTTPException(409, "Solo se pueden agregar partidos que no han empezado.")
+        estelar_viejo = next((pid for pid, r in actuales.items() if r["es_estelar"]), None)
+        cambia_estelar = datos.estelar != estelar_viejo
+        if cambia_estelar:
+            if estelar_viejo is not None and _ya_empezo(actuales[estelar_viejo], ahora):
+                raise HTTPException(409, "El partido estelar actual ya empezó: ya no se puede cambiar.")
+            nuevo_p = actuales.get(datos.estelar) or next(p for p in filas_nuevas if p["id"] == datos.estelar)
+            if _ya_empezo(nuevo_p, ahora):
+                raise HTTPException(409, "El nuevo partido estelar ya empezó: elige uno que no haya empezado.")
+
+        cambios = []
+        nombre = datos.nombre.strip()
+        if nombre != q["nombre"]:
+            conn.execute("UPDATE quinielas SET nombre=? WHERE id=?", (nombre, qid))
+            cambios.append(f"nombre: {nombre}")
+        for pid in quitar:
+            conn.execute("DELETE FROM pronosticos WHERE quiniela_id=? AND partido_id=?", (qid, pid))
+            conn.execute("DELETE FROM quiniela_partidos WHERE quiniela_id=? AND partido_id=?", (qid, pid))
+            cambios.append(f"se quitó {actuales[pid]['local']} vs {actuales[pid]['visitante']}")
+        for p in filas_nuevas:
+            conn.execute("INSERT INTO quiniela_partidos (quiniela_id, partido_id, es_estelar, orden) VALUES (?,?,0,0)", (qid, p["id"]))
+            cambios.append(f"se agregó {p['local']} vs {p['visitante']}")
+        if cambia_estelar:
+            conn.execute("UPDATE quiniela_partidos SET es_estelar=0 WHERE quiniela_id=?", (qid,))
+            conn.execute("UPDATE quiniela_partidos SET es_estelar=1 WHERE quiniela_id=? AND partido_id=?", (qid, datos.estelar))
+            conn.execute("DELETE FROM desempates WHERE quiniela_id=?", (qid,))
+            e = conn.execute("SELECT local, visitante FROM partidos WHERE id=?", (datos.estelar,)).fetchone()
+            cambios.append(f"nuevo partido estelar: {e[0]} vs {e[1]} (vuelve a poner tu marcador de desempate)")
+        # Reordenar por hora de inicio
+        for i, (pid,) in enumerate(conn.execute("""SELECT qp.partido_id FROM quiniela_partidos qp JOIN partidos p ON p.id=qp.partido_id
+                                                   WHERE qp.quiniela_id=? ORDER BY p.inicio_utc, p.id""", (qid,)).fetchall()):
+            conn.execute("UPDATE quiniela_partidos SET orden=? WHERE quiniela_id=? AND partido_id=?", (i, qid, pid))
+        if cambios:
+            texto = "; ".join(cambios)
+            if quitar or agregar or cambia_estelar:
+                conn.execute("UPDATE quinielas SET aviso=?, aviso_utc=? WHERE id=?", (texto[:400], a_iso(ahora), qid))
+            _bitacora(conn, q["grupo_id"], u["id"], "editar_quiniela", qid, texto[:400])
+            recalcular_quiniela(conn, qid)
+        return {"ok": True, "cambios": cambios}
+
     @app.get("/api/quinielas/{qid}")
     def ver_quiniela(qid: int, conn=Depends(db), u=Depends(usuario)):
         q = _quiniela(conn, qid)
@@ -583,6 +652,7 @@ def _rutas(app: FastAPI):
                 d["editable"] = False
         return {"id": qid, "nombre": q["nombre"], "tipo": q["tipo"], "estado": q["estado"], "participa": participa,
                 "cuota_texto": q["cuota_texto"], "pozo": _pozo(conn, q, es_adm) if participa or es_adm else None,
+                "aviso": q["aviso"], "aviso_utc": q["aviso_utc"],
                 "grupo": {"id": q["grupo_id"], "nombre": g["nombre"]},
                 "rol": rol, "es_admin": rol in ADMINS or bool(u["es_superadmin"]),
                 "partidos": partidos, "llenos": len([p for p in partidos if p["mi_pick"]]),

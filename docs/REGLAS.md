@@ -31,6 +31,13 @@
 - Al armar cada quiniela, el admin elige quién participa (por default, todos los miembros del grupo).
 - Quien no participa en una quiniela puede ver sus partidos y la tabla, pero no el pozo.
 
+## Editar una quiniela
+- El admin puede cambiar el nombre, quitar o agregar partidos **que no han empezado** y cambiar el partido estelar
+  mientras **ni el estelar actual ni el nuevo** hayan empezado.
+- Si cambia el estelar, se borran los marcadores de desempate y todos deben ponerlo de nuevo.
+- Los picks de un partido que se quita se borran. Cada cambio queda registrado y se avisa a los participantes.
+- Una quiniela terminada no se puede editar.
+
 ## Partidos anulados
 - Partido **pospuesto, suspendido o cancelado** = **anulado para todos** (nadie suma ese punto).
 - Si se juega después y el admin lo reactiva antes de cerrar la quiniela, vuelve a contar.

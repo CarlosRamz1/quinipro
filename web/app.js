@@ -141,6 +141,14 @@ document.addEventListener('click', async (e) => {
   try { await navigator.clipboard.writeText(b.dataset.copiarCodigo); aviso('Código copiado.'); } catch { aviso('Anótalo: ' + b.dataset.copiarCodigo); }
 }, true);
 
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-aviso-ok]');
+  if (!b || !S.q) return;
+  e.stopPropagation();
+  localStorage.setItem('qp_aviso_' + S.q.id, b.dataset.avisoOk);
+  b.closest('section').remove();
+}, true);
+
 function avisoInstalarVisible() {
   if (instalada() || plataforma() === 'escritorio') return false;
   const hasta = +localStorage.getItem('qp_instalar_despues') || 0;
@@ -254,6 +262,7 @@ const RUTAS = [
   [/^#\/q\/(\d+)\/p\/(\d+)$/, vistaPartido],
   [/^#\/g\/(\d+)\/admin(?:\/(\d+))?$/, vistaAdmin],
   [/^#\/g\/(\d+)\/nueva$/, vistaNueva],
+  [/^#\/g\/(\d+)\/editar\/(\d+)$/, vistaEditar],
   [/^#\/g\/(\d+)\/miembros$/, vistaMiembros],
   [/^#\/super$/, vistaSuper],
   [/^#\/perfil$/, vistaPerfil],
@@ -476,6 +485,9 @@ function pintarJornada(arriba) {
         <button class="boton sec" type="button" data-acc="instalar-despues" style="min-height:44px">Ahora no</button></div></section>` : '';
 
   pintar(cabecera(q.nombre, esc(ligas), { grupo: q.grupo.nombre }) + `<div class="cuerpo">
+    ${q.aviso && localStorage.getItem('qp_aviso_' + q.id) !== q.aviso_utc ? `<section class="aviso verde" style="flex-direction:column;align-items:flex-start;gap:8px">
+      <span style="font-size:13px;line-height:1.5"><b>El admin cambió esta quiniela:</b> ${esc(q.aviso)}.</span>
+      <button class="boton sec" type="button" data-aviso-ok="${esc(q.aviso_utc)}" style="width:auto;min-height:40px;font-size:13px;padding:0 16px">Entendido</button></section>` : ''}
     ${instalar}${banner}${lineaPozo(q.pozo)}
     ${q.participa === false ? '' : `<div class="progreso"><div class="t"><span style="color:var(--gris)">Tu quiniela</span><b>${llenos} de ${q.partidos.length} llenos</b></div>
       <div class="barra"><div style="width:${pct}%"></div></div></div>`}
@@ -640,6 +652,7 @@ async function vistaAdmin(gid, qidSel) {
         : `<b style="font:700 20px 'Space Grotesk',sans-serif">Todavía no hay quinielas</b><span style="font-size:13px;color:var(--gris)">Arma la primera e invita a tu grupo.</span>`}
         <div class="botones"><button class="boton sec" data-acc="invitar" type="button">${IC.enlace}Copiar invitación</button>
           <a class="boton" href="#/g/${gid}/nueva">${IC.mas}Armar ${q ? 'siguiente' : 'quiniela'}</a></div>
+        ${q && q.estado !== 'cerrada' ? `<a class="boton sec" href="#/g/${gid}/editar/${q.id}">Editar esta quiniela</a>` : ''}
       </section>
       ${g.quinielas.length > 1 ? `<span class="titulo-sec">Quinielas del grupo</span><div style="display:flex;gap:8px;flex-wrap:wrap">
         ${g.quinielas.map((x) => `<a class="chip" href="#/g/${gid}/admin/${x.id}" style="min-height:40px;display:inline-flex;align-items:center;border:1px solid ${x.id === q.id ? 'var(--lima)' : 'var(--linea2)'};color:${x.id === q.id ? 'var(--lima)' : 'var(--suave)'}">${esc(x.nombre)}${x.estado === 'cerrada' ? ' · terminada' : ''}</a>`).join('')}</div>` : ''}
@@ -785,6 +798,72 @@ async function vistaNueva(gid) {
     }
   };
   pintarN();
+}
+
+// ------------------------------------------------------------------ editar quiniela
+
+async function vistaEditar(gid, qid) {
+  await asegurarYo();
+  const [g, q, proximos] = await Promise.all([api('/grupos/' + gid), api('/quinielas/' + qid), api('/partidos?dias=10')]);
+  if (!g.es_admin || q.estado === 'cerrada') return location.replace(`#/g/${gid}/admin`);
+  S.ctx = { qid: +qid, gid: +gid, admin: true, grupo: g.nombre };
+  const empezo = (p) => p.estado !== 'programado' || new Date(p.inicio_utc) <= new Date();
+  const enQ = q.partidos;
+  const idsQ = new Set(enQ.map((p) => p.id));
+  const sel = new Set(enQ.map((p) => p.id));
+  const estOriginal = enQ.find((p) => p.es_estelar)?.id ?? null;
+  let estelar = estOriginal, nombre = q.nombre, primera = true;
+  const disponibles = proximos.filter((p) => !idsQ.has(p.id) && !empezo(p));
+  const ligas = [...new Set(disponibles.map((p) => p.competicion_nombre))];
+  const abiertas = new Set();
+  const estBloqueado = estOriginal && empezo(enQ.find((p) => p.id === estOriginal));
+  const fila = (p, bloqueado) => `<label class="check"><input type="checkbox" data-sel="${p.id}" ${sel.has(p.id) ? 'checked' : ''} ${bloqueado ? 'disabled' : ''}>
+      <span class="info"><b>${esc(p.local)} vs ${esc(p.visitante)}</b><small>${bloqueado ? 'Ya empezó: no se puede quitar' : cuando(p.inicio_utc)}</small></span>
+      <button type="button" class="estrella" data-est="${p.id}" aria-pressed="${estelar === p.id}" ${bloqueado || estBloqueado ? 'disabled' : ''} aria-label="Hacer estelar ${esc(p.local)} vs ${esc(p.visitante)}">${IC.estrellaBtn}</button></label>`;
+
+  const pintarE = () => {
+    const todos = [...enQ, ...disponibles];
+    const est = todos.find((p) => p.id === estelar);
+    const quita = enQ.filter((p) => !sel.has(p.id)).length, agrega = disponibles.filter((p) => sel.has(p.id)).length;
+    const cambiaEst = estelar !== estOriginal;
+    pintar(cabecera('Editar quiniela', 'Solo puedes mover partidos que todavía no empiezan.', { grupo: g.nombre, avatar: false }) + `<div class="cuerpo">
+      <div class="campo"><label for="nom">Nombre</label><input id="nom" maxlength="60" value="${esc(nombre)}"></div>
+      <span class="titulo-sec">En esta quiniela</span>
+      ${enQ.map((p) => fila(p, empezo(p))).join('')}
+      ${estBloqueado ? '<p class="nota">El partido estelar ya empezó, así que ya no se puede cambiar.</p>' : '<p class="nota">Toca la estrella para cambiar el partido estelar. Si lo cambias, todos vuelven a poner su marcador de desempate.</p>'}
+      ${ligas.length ? `<span class="titulo-sec">Agregar partidos (próximos 10 días)</span>
+        ${ligas.map((l) => `<button type="button" class="chip" data-liga="${esc(l)}" aria-pressed="${abiertas.has(l)}" style="border:1px solid ${abiertas.has(l) ? 'var(--lima)' : 'var(--linea2)'};color:${abiertas.has(l) ? 'var(--lima)' : 'var(--suave)'};min-height:40px;cursor:pointer;margin:0 8px 8px 0">${esc(l)}</button>`).join('')}
+        ${ligas.filter((l) => abiertas.has(l)).map((l) => `<span class="titulo-sec">${esc(l)}</span>${disponibles.filter((p) => p.competicion_nombre === l).map((p) => fila(p, false)).join('')}`).join('')}` : ''}
+      <div style="position:sticky;bottom:calc(84px + env(safe-area-inset-bottom));background:var(--fondo);padding:10px 0;display:flex;flex-direction:column;gap:8px">
+        <span style="font-size:13px;color:var(--gris)">${sel.size} partido${sel.size === 1 ? '' : 's'}${agrega ? ` · +${agrega}` : ''}${quita ? ` · −${quita}` : ''} · estelar: ${est ? esc(`${est.local} vs ${est.visitante}`) : '<b style="color:var(--oro)">toca la estrella de uno</b>'}</span>
+        ${cambiaEst ? '<span style="font-size:13px;color:var(--oro)">Al guardar se borran los marcadores de desempate y todos reciben un aviso para ponerlo de nuevo.</span>' : ''}
+        <button class="boton" type="button" data-acc="guardar" ${sel.size && est ? '' : 'disabled'}>Guardar cambios</button>
+        <a class="boton sec" href="#/g/${gid}/admin/${qid}">Cancelar</a></div></div>`, { mantener: !primera });
+    primera = false;
+    $app.onclick = clickE; $app.onchange = cambioE; $app.oninput = (e) => { if (e.target.id === 'nom') nombre = e.target.value; };
+  };
+  const cambioE = (e) => {
+    const id = +e.target.dataset.sel;
+    if (!id) return;
+    if (e.target.checked) sel.add(id); else { sel.delete(id); if (estelar === id) estelar = null; }
+    pintarE();
+  };
+  const clickE = async (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    if (b.dataset.liga) { abiertas.has(b.dataset.liga) ? abiertas.delete(b.dataset.liga) : abiertas.add(b.dataset.liga); pintarE(); }
+    else if (b.dataset.est) { e.preventDefault(); const id = +b.dataset.est; estelar = estelar === id ? null : id; if (estelar) sel.add(id); pintarE(); }
+    else if (b.dataset.acc === 'guardar') {
+      if (estelar !== estOriginal && !confirmado(b)) return;
+      b.disabled = true;
+      try {
+        const r = await api(`/quinielas/${qid}`, { metodo: 'PUT', datos: { nombre: nombre.trim(), partidos: [...sel], estelar } });
+        aviso(r.cambios.length ? 'Cambios guardados.' : 'No había cambios.');
+        location.hash = `#/g/${gid}/admin/${qid}`;
+      } catch (err) { aviso(err.message); b.disabled = false; }
+    }
+  };
+  pintarE();
 }
 
 // ------------------------------------------------------------------ miembros y roles

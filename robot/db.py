@@ -47,6 +47,9 @@ def inicializar(conn: sqlite3.Connection):
                 conn.execute("UPDATE quinielas SET cuota=? WHERE id=?", (int(num), qid))
     if "mostrar_pozo" not in cols:
         conn.execute("ALTER TABLE quinielas ADD COLUMN mostrar_pozo INTEGER NOT NULL DEFAULT 1")
+    if "aviso" not in cols:
+        conn.execute("ALTER TABLE quinielas ADD COLUMN aviso TEXT")
+        conn.execute("ALTER TABLE quinielas ADD COLUMN aviso_utc TEXT")
     for codigo, nombre, pais, af_id, anual in COMPETICIONES:
         conn.execute(
             """INSERT INTO competiciones (codigo, nombre, pais, apifootball_id, temporada_anual)

@@ -98,6 +98,8 @@ CREATE TABLE IF NOT EXISTS quinielas (
     cuota_texto TEXT,                              -- (antiguo) texto libre, ej. "$50"
     cuota       INTEGER,                           -- entrada en pesos, solo informativa
     mostrar_pozo INTEGER NOT NULL DEFAULT 1,       -- mostrar a todos el pozo (cuota × pagados)
+    aviso       TEXT,                              -- último cambio hecho por el admin (se muestra en la Jornada)
+    aviso_utc   TEXT,
     creado_utc  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now'))
 );
 
