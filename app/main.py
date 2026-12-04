@@ -134,9 +134,42 @@ def _codigo_acceso(conn, uid: int) -> dict:
     conn.execute("DELETE FROM codigos_acceso WHERE usuario_id=? AND usado_utc IS NULL", (uid,))
     conn.execute("DELETE FROM codigos_acceso WHERE expira_utc < ?", (a_iso(ahora_utc()),))
     codigo = nuevo_codigo(6)
+    while not any(ch.isdigit() for ch in codigo):
+        codigo = nuevo_codigo(6)
     expira = a_iso(ahora_utc() + timedelta(hours=HORAS_CODIGO))
     conn.execute("INSERT INTO codigos_acceso (codigo, usuario_id, expira_utc) VALUES (?,?,?)", (codigo, uid, expira))
     return {"codigo": codigo, "expira_utc": expira}
+
+
+def _canjear(conn, codigo: str):
+    """Canjea un código de acceso válido: emite token nuevo. Regresa (token, usuario_id, nombre) o None."""
+    codigo = "".join((codigo or "").split()).upper().replace("-", "")
+    c = conn.execute("""SELECT c.usuario_id, u.nombre FROM codigos_acceso c JOIN usuarios u ON u.id=c.usuario_id
+                        WHERE c.codigo=? AND c.usado_utc IS NULL AND c.expira_utc>=?""",
+                     (codigo, a_iso(ahora_utc()))).fetchone()
+    if not c:
+        return None
+    conn.execute("UPDATE codigos_acceso SET usado_utc=? WHERE codigo=?", (a_iso(ahora_utc()), codigo))
+    token = nuevo_token()
+    conn.execute("UPDATE usuarios SET token_hash=? WHERE id=?", (hash_token(token), c[0]))
+    return token, c[0], c[1]
+
+
+def _freno_canje(request) -> tuple[str, list]:
+    """Freno a quien intente adivinar códigos: 15 intentos fallidos por IP cada 10 minutos."""
+    ip = request.headers.get("x-forwarded-for", request.client.host if request.client else "?").split(",")[0].strip()
+    ahora_s = time.time()
+    fallos = [t for t in _intentos_canje.get(ip, []) if ahora_s - t < 600]
+    _intentos_canje[ip] = fallos
+    if len(fallos) >= 15:
+        raise HTTPException(429, "Demasiados intentos. Espera unos minutos.")
+    return ip, fallos
+
+
+def _parece_codigo(texto: str) -> bool:
+    """6 a 8 letras/números pegados y con al menos un número: eso no es un nombre, es un código."""
+    t = (texto or "").strip()
+    return 6 <= len(t) <= 8 and t.isalnum() and t.isascii() and any(ch.isdigit() for ch in t)
 
 
 def _asegurar_participacion(conn, qid: int, uid: int):
@@ -257,11 +290,22 @@ def _rutas(app: FastAPI):
     # ---------- entrada y perfil
 
     @app.post("/api/unirse")
-    def unirse(datos: Unirse, conn=Depends(db), u=Depends(usuario_opcional)):
+    def unirse(datos: Unirse, request: Request, conn=Depends(db), u=Depends(usuario_opcional)):
         g = conn.execute("SELECT * FROM grupos WHERE codigo_invitacion=?", (datos.codigo.strip().upper(),)).fetchone()
         if not g:
             raise HTTPException(404, "Ese enlace de invitación ya no es válido. Pide uno nuevo al admin del grupo.")
         token = None
+        if u is None and _parece_codigo(datos.nombre or ""):
+            _, fallos = _freno_canje(request)
+            r = _canjear(conn, datos.nombre)      # escribieron su código en "Tu nombre": entran a su cuenta
+            if not r:
+                fallos.append(time.time())
+            if r:
+                token, uid_c, _ = r
+                u = conn.execute("SELECT * FROM usuarios WHERE id=?", (uid_c,)).fetchone()
+            else:
+                raise HTTPException(422, "Eso parece un código de acceso, no un nombre. Escríbelo en el campo "
+                                         "\"Escribe tu código de acceso\" de abajo. Si no lo tienes, pídeselo al admin.")
         if u is None:
             clave = _clave_nombre(_nombre_valido(datos.nombre))
             for (otro,) in conn.execute("""SELECT u.nombre FROM miembros m JOIN usuarios u ON u.id=m.usuario_id
@@ -389,24 +433,12 @@ def _rutas(app: FastAPI):
 
     @app.post("/api/acceso/canjear")
     def canjear_codigo(datos: Canjear, request: Request, conn=Depends(db)):
-        # Freno a quien intente adivinar códigos: 15 intentos fallidos por IP cada 10 minutos.
-        ip = request.headers.get("x-forwarded-for", request.client.host if request.client else "?").split(",")[0].strip()
-        ahora_s = time.time()
-        fallos = [t for t in _intentos_canje.get(ip, []) if ahora_s - t < 600]
-        _intentos_canje[ip] = fallos
-        if len(fallos) >= 15:
-            raise HTTPException(429, "Demasiados intentos. Espera unos minutos.")
-        codigo = "".join(datos.codigo.split()).upper().replace("-", "")
-        c = conn.execute("""SELECT c.usuario_id, u.nombre FROM codigos_acceso c JOIN usuarios u ON u.id=c.usuario_id
-                            WHERE c.codigo=? AND c.usado_utc IS NULL AND c.expira_utc>=?""",
-                         (codigo, a_iso(ahora_utc()))).fetchone()
-        if not c:
-            fallos.append(ahora_s)
+        _, fallos = _freno_canje(request)
+        r = _canjear(conn, datos.codigo)
+        if not r:
+            fallos.append(time.time())
             raise HTTPException(404, "Ese código no existe o ya venció. Pídele uno nuevo al admin de tu grupo.")
-        conn.execute("UPDATE codigos_acceso SET usado_utc=? WHERE codigo=?", (a_iso(ahora_utc()), codigo))
-        token = nuevo_token()
-        conn.execute("UPDATE usuarios SET token_hash=? WHERE id=?", (hash_token(token), c[0]))
-        return {"token": token, "nombre": c[1]}
+        return {"token": r[0], "nombre": r[2]}
 
     @app.post("/api/grupos/{gid}/miembros/{uid}/acceso")
     def nuevo_acceso(gid: int, uid: int, conn=Depends(db), u=Depends(usuario)):

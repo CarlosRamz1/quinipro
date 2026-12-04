@@ -368,7 +368,10 @@ async function vistaUnirse(codigo) {
       location.hash = '#/';
     } catch (err) {
       aviso(err.message); btn.disabled = false;
-      if (err.status === 409) { const z = document.getElementById('codigo-acceso'); if (z) { z.scrollIntoView({ block: 'center' }); z.focus(); } }
+      if (err.status === 409 || err.status === 422) {
+        const z = document.getElementById('codigo-acceso');
+        if (z) { if (err.status === 422) z.value = (e.target.nombre?.value || '').trim().toUpperCase(); z.scrollIntoView({ block: 'center' }); z.focus(); }
+      }
     }
   };
 }

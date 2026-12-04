@@ -25,6 +25,8 @@ def _partido(n, horas, estado="programado", gl=None, gv=None):
 
 class TestFlujoCompleto(unittest.TestCase):
     def setUp(self):
+        import app.main as _m
+        _m._intentos_canje.clear()
         self.ruta = os.path.join(tempfile.mkdtemp(), "q.db")
         self.app = crear_app(self.ruta)
         self.c = TestClient(self.app)
@@ -254,6 +256,25 @@ class TestFlujoCompleto(unittest.TestCase):
         nuevo = next(i for i in self.pids if i not in (est,))
         r = self.c.put(f"/api/quinielas/{qid}", headers=self.h(dueno), json={"nombre": "Jornada editada", "partidos": [nuevo], "estelar": nuevo})
         self.assertEqual(r.status_code, 409)
+
+    def test_codigo_en_el_campo_de_nombre(self):
+        gid, qid, dueno = self._grupo_con_quiniela()
+        inv = self.c.get(f"/api/grupos/{gid}", headers=self.h(dueno)).json()["codigo_invitacion"]
+        beto = self.c.post("/api/unirse", json={"codigo": inv, "nombre": "Beto Pérez"}).json()["token"]
+        n_miembros = len(self.c.get(f"/api/grupos/{gid}/miembros", headers=self.h(dueno)).json())
+        cod = self.c.post("/api/acceso/codigo", headers=self.h(beto)).json()["codigo"]
+        self.assertTrue(any(ch.isdigit() for ch in cod))
+        # Escribe su código (en minúsculas) en "Tu nombre": entra a su cuenta, no se crea nadie nuevo
+        r = self.c.post("/api/unirse", json={"codigo": inv, "nombre": cod.lower()})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(self.c.get("/api/yo", headers=self.h(r.json()["token"])).json()["usuario"]["nombre"], "Beto Pérez")
+        # Algo con forma de código que no es válido: se rechaza con un mensaje claro
+        r = self.c.post("/api/unirse", json={"codigo": inv, "nombre": "Whg9za"})
+        self.assertEqual(r.status_code, 422)
+        self.assertIn("código", r.json()["detail"])
+        # Un nombre normal de 6 letras sigue funcionando
+        self.assertEqual(self.c.post("/api/unirse", json={"codigo": inv, "nombre": "Carmen"}).status_code, 200)
+        self.assertEqual(len(self.c.get(f"/api/grupos/{gid}/miembros", headers=self.h(dueno)).json()), n_miembros + 1)
 
     def test_roles(self):
         gid, qid, dueno = self._grupo_con_quiniela()

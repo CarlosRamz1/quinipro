@@ -23,7 +23,7 @@ y resultados que llegan solos.
   `C:\Users\carl-\OneDrive\Documentos\AUTOMATA\QUINIELA`.
 - **Diseño de referencia:** lienzo de Claude Design "Quiniela · Diseño de pantallas"
   (https://claude.ai/artifact/C6WTV2xMZxZMv7gjBo2puC): Entrada, Jornada, Partido en vivo, Tabla, Admin y logo.
-- **Pruebas:** 35 automáticas (`python -m unittest -v`), incluyen datos reales de ESPN del 26/11/2026.
+- **Pruebas:** 36 automáticas (`python -m unittest -v`), incluyen datos reales de ESPN del 26/11/2026.
 
 ### Funciona hoy
 - Entrada por **enlace de invitación** + nombre (sin contraseñas; sesión con token, en BD solo el hash).
@@ -39,6 +39,11 @@ y resultados que llegan solos.
   del admin (Admin → Miembros). Al canjearlo se emite un token nuevo (la sesión anterior se cierra). En Android
   dentro de WhatsApp/FB/IG la guía ofrece "Abrir en Chrome" (`intent://…/?c=CODIGO`), que entra sin escribir nada.
   Freno: 15 intentos fallidos por IP cada 10 min. Con nombre repetido, el mensaje lleva al campo del código.
+  **Código escrito en "Tu nombre" (4/12/2026):** alguien escribió su código en el campo del nombre y se creó un
+  miembro "Whg9za" (llegó tarde, así que no entró a la quiniela; solo se veía en Admin → Miembros). Ahora, si el
+  nombre parece código (6–8 letras/números pegados con algún número), la app intenta canjearlo y entra a su cuenta;
+  si no es válido, avisa y lo pasa al campo del código. Los códigos siempre llevan al menos un número, para que un
+  nombre normal nunca choque con un código. El mismo freno de intentos aplica en ese camino.
 - **Rescate de sesión:** Admin → Miembros → "Nuevo enlace de acceso" (misma cuenta y picks; el anterior deja de
   servir). Un co-admin no puede para el dueño ni para admins de otros grupos; solo el súper admin.
 - **Jornada:** botones Local / Empate / Visita, se guarda solo; cada partido se **bloquea a su pitazo**;
