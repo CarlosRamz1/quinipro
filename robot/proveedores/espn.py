@@ -54,6 +54,9 @@ def _abrir(url: str, timeout: int) -> dict:
     for ruta in orden:
         nombre, ipv4, host = ruta
         u = url.replace("site.api.espn.com", host) if host else url
+        if host:
+            # 5/12/2026: el servidor alterno puede dar una copia vieja guardada en caché; pedimos una fresca.
+            u += ("&" if "?" in u else "?") + f"_={int(time.time() // 30)}"
         req = urllib.request.Request(u, headers=HEADERS)
         _esperar_turno()
         try:
@@ -230,19 +233,37 @@ def partidos_de(data: dict, codigo: str, resumidor=None) -> list[dict]:
     return [completar_90(normalizar_evento(ev, codigo), resumidor) for ev in data.get("events") or []]
 
 
+_AVANCE = {"en_juego": 1, "final": 2}
+
+
+def _avance(p: dict):
+    return (_AVANCE.get(p["estado"], 0), (p.get("goles_local") or 0) + (p.get("goles_visitante") or 0))
+
+
+def juntar(partidos: list) -> list:
+    """El mismo partido llega en varias consultas (hoy y por fecha) y alguna puede venir atrasada.
+    Se queda la versión más avanzada; si empatan, la primera (5/12/2026: una copia vieja con
+    "Delayed" pisaba el marcador en vivo)."""
+    vistos: dict = {}
+    for p in partidos:
+        clave = p.get("id_espn") or id(p)
+        if clave not in vistos or _avance(p) > _avance(vistos[clave]):
+            vistos[clave] = p
+    return list(vistos.values())
+
+
 def partidos_en_rango(codigo: str, desde: date, hasta: date, descargador=descargar,
                       resumidor=descargar_resumen):
     """Regresa (info_liga, partidos) entre dos fechas, consultando solo días con partidos."""
     base = descargador(codigo, None)
     info = info_liga(base)
-    vistos = {p["id_espn"]: p for p in partidos_de(base, codigo, resumidor)}
+    todos = list(partidos_de(base, codigo, resumidor))
 
     dias = [desde + timedelta(days=i) for i in range((hasta - desde).days + 1)]
     if info.get("dias_con_partidos") is not None:
         con_partido = set(info["dias_con_partidos"])
         dias = [d for d in dias if d in con_partido]
     for d in dias:
-        for p in partidos_de(descargador(codigo, d), codigo, resumidor):
-            vistos[p["id_espn"]] = p
+        todos += partidos_de(descargador(codigo, d), codigo, resumidor)
 
-    return info, sorted(vistos.values(), key=lambda p: p["inicio_utc"])
+    return info, sorted(juntar(todos), key=lambda p: p["inicio_utc"])

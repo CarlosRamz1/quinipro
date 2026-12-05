@@ -284,3 +284,13 @@ class TestRetrasos(unittest.TestCase):
         conn.execute("INSERT INTO quinielas (grupo_id, nombre) VALUES (1,'Q')")
         conn.execute("INSERT INTO quiniela_partidos VALUES (1,?,1,0)", (pid,))
         self.assertEqual([r["id"] for r in partidos_a_vigilar(conn)], [pid])
+
+
+class TestCopiasViejas(unittest.TestCase):
+    def test_gana_la_version_mas_avanzada(self):
+        base = {"id_espn": "9", "estado": "en_juego", "goles_local": 2, "goles_visitante": 0}
+        vieja = {"id_espn": "9", "estado": "programado", "goles_local": None, "goles_visitante": None}
+        self.assertIs(espn.juntar([base, vieja])[0], base)
+        self.assertIs(espn.juntar([vieja, base])[0], base)
+        menos = dict(base, goles_local=1)
+        self.assertIs(espn.juntar([menos, base])[0], base)

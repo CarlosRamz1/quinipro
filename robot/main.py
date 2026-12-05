@@ -75,7 +75,7 @@ def vigilar(conn, ultimo_respaldo: dict) -> int:
                     except ErrorFuente as e2:
                         log.warning("Respaldo falló (%s): %s", codigo, e2)
 
-        for p in nuevos:
+        for p in espn.juntar(nuevos):
             pid, antes, cambio = guardar_partido(conn, p)
             if cambio:
                 if antes != p["estado"]:
