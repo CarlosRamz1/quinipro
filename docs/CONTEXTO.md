@@ -23,7 +23,7 @@ y resultados que llegan solos.
   `C:\Users\carl-\OneDrive\Documentos\AUTOMATA\QUINIELA`.
 - **Diseño de referencia:** lienzo de Claude Design "Quiniela · Diseño de pantallas"
   (https://claude.ai/artifact/C6WTV2xMZxZMv7gjBo2puC): Entrada, Jornada, Partido en vivo, Tabla, Admin y logo.
-- **Pruebas:** 41 automáticas (`python -m unittest -v`), incluyen datos reales de ESPN del 26/11/2026.
+- **Pruebas:** 42 automáticas (`python -m unittest -v`), incluyen datos reales de ESPN del 26/11/2026.
 
 ### Funciona hoy
 - Entrada por **enlace de invitación** + nombre (sin contraseñas; sesión con token, en BD solo el hash).
@@ -163,6 +163,10 @@ La base local va en `%LOCALAPPDATA%\QuiniPro\quiniela.db` (fuera de OneDrive a p
   y el robot lo trataba como pospuesto: "Anulado para todos" y dejaba de vigilarlo. Arreglo: un retraso sigue
   "programado"; pospuestos/suspendidos se vigilan hasta 5 h después de su hora por si se reanudan, y mientras
   tanto no cierran la jornada.
+- **Copia vieja pisaba el en vivo (5/12/2026):** ya arrancado, el partido seguía en la app como "Delayed" sin
+  marcador. El robot pide el mismo partido varias veces (hoy y por fecha) y la última copia, atrasada, pisaba a la
+  buena. Ahora `espn.juntar()` se queda con la versión más avanzada (estado y goles) y al servidor alterno se le pide
+  copia fresca (`&_=` cada 30 s) para no recibir lo guardado en caché.
 
 ## 7. Diseño (sistema visual)
 
