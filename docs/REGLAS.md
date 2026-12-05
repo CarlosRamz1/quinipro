@@ -40,7 +40,9 @@
 
 ## Partidos anulados
 - Partido **pospuesto, suspendido o cancelado** = **anulado para todos** (nadie suma ese punto).
-- Si se juega después y el admin lo reactiva antes de cerrar la quiniela, vuelve a contar.
+- Un **pitazo retrasado** (empieza tarde el mismo día) **no** anula: el partido sigue normal y cuenta.
+- Si un pospuesto o suspendido se reanuda en las siguientes ~5 horas, el robot lo detecta solo y vuelve a contar;
+  mientras tanto la jornada no se cierra. Si se juega después y el admin lo reactiva antes de cerrar la quiniela, vuelve a contar.
 
 ## Datos y correcciones
 - Los resultados se cargan solos (ESPN; respaldo API-Football).

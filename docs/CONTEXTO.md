@@ -152,6 +152,10 @@ La base local va en `%LOCALAPPDATA%\QuiniPro\quiniela.db` (fuera de OneDrive a p
   código: **el código lo da el admin** desde Admin → Miembros → "Nuevo enlace de acceso". Los textos de la
   pantalla de código dicen "Pídele tu código al admin de tu grupo".
 - Probar la UI con Playwright + Chrome en el contenedor; las fuentes y escudos externos no cargan ahí (normal).
+- **Pitazo retrasado (5/12/2026):** ESPN marcó Man United–Coventry como `STATUS_DELAYED` (empezó 9:40 en vez de 9:00)
+  y el robot lo trataba como pospuesto: "Anulado para todos" y dejaba de vigilarlo. Arreglo: un retraso sigue
+  "programado"; pospuestos/suspendidos se vigilan hasta 5 h después de su hora por si se reanudan, y mientras
+  tanto no cierran la jornada.
 
 ## 7. Diseño (sistema visual)
 
