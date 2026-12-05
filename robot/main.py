@@ -33,7 +33,8 @@ def partidos_a_vigilar(conn):
     return conn.execute(
         """SELECT p.*, c.apifootball_id, c.temporada_anual FROM partidos p
            JOIN competiciones c ON c.codigo = p.competicion
-           WHERE p.manual = 0 AND p.estado IN ('programado', 'en_juego')
+           WHERE p.manual = 0 AND p.estado IN ('programado', 'en_juego', 'pospuesto', 'suspendido')
+             -- pospuestos/suspendidos se siguen revisando unas horas por si se reanudan (5/12/2026)
              AND p.inicio_utc <= ? AND p.inicio_utc >= ?
              -- Solo lo que alguien está jugando: menos consultas a ESPN (2/12/2026, bloqueo por volumen)
              AND EXISTS (SELECT 1 FROM quiniela_partidos qp JOIN quinielas q ON q.id = qp.quiniela_id

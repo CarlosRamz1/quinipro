@@ -136,7 +136,7 @@ def quinielas_con_partido(conn, partido_id: int) -> list[int]:
 def recalcular_quiniela(conn, quiniela_id: int):
     partidos, estelar = {}, None
     for r in conn.execute(
-            """SELECT p.id, p.estado, p.goles_local_90, p.goles_visitante_90, qp.es_estelar
+            """SELECT p.id, p.estado, p.inicio_utc, p.goles_local_90, p.goles_visitante_90, qp.es_estelar
                FROM quiniela_partidos qp JOIN partidos p ON p.id = qp.partido_id
                WHERE qp.quiniela_id=?""", (quiniela_id,)):
         partidos[r["id"]] = dict(r)
@@ -172,6 +172,11 @@ def recalcular_quiniela(conn, quiniela_id: int):
           int(provisional), ahora) for f in filas])
     hay_en_juego = any(p["estado"] == "en_juego" for p in partidos.values())
     nuevo_estado = "cerrada" if not provisional else ("en_juego" if hay_en_juego else None)
+    # Un partido pospuesto/suspendido hace poco puede reanudarse: no cerramos la jornada todavía.
+    hace_poco = a_iso(ahora_utc() - timedelta(hours=5))
+    if nuevo_estado == "cerrada" and any(p["estado"] in ("pospuesto", "suspendido") and p["inicio_utc"] >= hace_poco
+                                         for p in partidos.values()):
+        nuevo_estado = None
     if nuevo_estado:
         conn.execute("UPDATE quinielas SET estado=? WHERE id=?", (nuevo_estado, quiniela_id))
     return filas

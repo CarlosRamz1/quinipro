@@ -86,7 +86,7 @@ def _abrir(url: str, timeout: int) -> dict:
 
 _ANULADOS = {
     "STATUS_POSTPONED": "pospuesto",
-    "STATUS_DELAYED": "pospuesto",
+    # STATUS_DELAYED (pitazo retrasado) NO anula: el partido sigue "programado" (5/12/2026).
     "STATUS_SUSPENDED": "suspendido",
     "STATUS_ABANDONED": "suspendido",
     "STATUS_CANCELED": "cancelado",

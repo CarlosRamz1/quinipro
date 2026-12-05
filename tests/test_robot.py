@@ -233,3 +233,54 @@ class TestMenosConsultas(unittest.TestCase):
         self.assertIn("mex.1", llamadas)
         self.assertNotIn("ita.1", llamadas)   # revisada hace poco y sin partidos: se salta
         self.assertIn("ger.1", llamadas)      # sin revisar hace más de un día: sí se revisa
+
+
+class TestRetrasos(unittest.TestCase):
+    """5/12/2026: un pitazo retrasado anulaba el partido para todos."""
+
+    def test_retrasado_no_se_anula(self):
+        import copy
+        data = copy.deepcopy(FIX)
+        ev = next(e for e in data["events"] if e["id"] == "6")
+        st = ev.get("status") or ev["competitions"][0]["status"]
+        st["type"]["name"] = "STATUS_DELAYED"
+        st["type"]["state"] = "pre"
+        p = {x["id_espn"]: x for x in espn.partidos_de(data, "mex.1")}["6"]
+        self.assertEqual(p["estado"], "programado")
+
+    def _quiniela_con(self, estado, inicio):
+        conn = conectar(":memory:")
+        inicializar(conn)
+        a, b = espn.partidos_de(FIX, "mex.1")[0], dict(espn.partidos_de(FIX, "mex.1")[0])
+        pid, _, _ = guardar_partido(conn, a)
+        b.update(id_espn="999", local="Otro", visitante="Rival", estado=estado, inicio_utc=inicio,
+                 goles_local=None, goles_visitante=None, goles_local_90=None, goles_visitante_90=None)
+        pid2, _, _ = guardar_partido(conn, b)
+        conn.execute("INSERT INTO grupos (nombre, codigo_invitacion) VALUES ('O','X')")
+        conn.execute("INSERT INTO quinielas (grupo_id, nombre) VALUES (1,'Q')")
+        conn.execute("INSERT INTO quiniela_partidos VALUES (1,?,1,0)", (pid,))
+        conn.execute("INSERT INTO quiniela_partidos VALUES (1,?,0,0)", (pid2,))
+        recalcular_quiniela(conn, 1)
+        return conn.execute("SELECT estado FROM quinielas").fetchone()[0]
+
+    def test_pospuesto_reciente_no_cierra_la_jornada(self):
+        from robot.tiempo import a_iso, ahora_utc
+        self.assertNotEqual(self._quiniela_con("pospuesto", a_iso(ahora_utc() - timedelta(minutes=30))), "cerrada")
+
+    def test_pospuesto_viejo_si_cierra(self):
+        from robot.tiempo import a_iso, ahora_utc
+        self.assertEqual(self._quiniela_con("pospuesto", a_iso(ahora_utc() - timedelta(hours=8))), "cerrada")
+
+    def test_pospuesto_reciente_se_sigue_vigilando(self):
+        from robot.main import partidos_a_vigilar
+        from robot.tiempo import a_iso, ahora_utc
+        conn = conectar(":memory:")
+        inicializar(conn)
+        self._quiniela_con  # noqa
+        p = dict(espn.partidos_de(FIX, "mex.1")[0])
+        p.update(estado="pospuesto", inicio_utc=a_iso(ahora_utc() - timedelta(minutes=30)))
+        pid, _, _ = guardar_partido(conn, p)
+        conn.execute("INSERT INTO grupos (nombre, codigo_invitacion) VALUES ('O','X')")
+        conn.execute("INSERT INTO quinielas (grupo_id, nombre) VALUES (1,'Q')")
+        conn.execute("INSERT INTO quiniela_partidos VALUES (1,?,1,0)", (pid,))
+        self.assertEqual([r["id"] for r in partidos_a_vigilar(conn)], [pid])
