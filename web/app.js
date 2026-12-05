@@ -195,6 +195,7 @@ const IC = {
   estrella: '<svg width="14" height="14" viewBox="0 0 24 24" fill="#FFC53D" aria-hidden="true"><path d="M12 2l3 6.5 7 .9-5.2 4.8 1.4 7L12 17.8 5.8 21.2l1.4-7L2 9.4l7-.9z"/></svg>',
   estrellaBtn: '<svg width="22" height="22" viewBox="0 0 24 24" stroke-width="2" aria-hidden="true"><path d="M12 2l3 6.5 7 .9-5.2 4.8 1.4 7L12 17.8 5.8 21.2l1.4-7L2 9.4l7-.9z"/></svg>',
   atras: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>',
+  estrellaMini: '<svg width="11" height="11" viewBox="0 0 24 24" fill="#FFC53D" aria-label="desempate" style="vertical-align:-1px"><path d="M12 2l3 6.5 7 .9-5.2 4.8 1.4 7L12 17.8 5.8 21.2l1.4-7L2 9.4l7-.9z"/></svg>',
   lupa: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#8B97A6" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M16 16l4 4"/></svg>',
   enlace: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/></svg>',
   mas: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
@@ -218,7 +219,7 @@ function pintarNav() {
   const items = [['#/grupos', 'Inicio', IC.inicio, h === '#/grupos']];
   if (c.qid) {
     items.push([`#/q/${c.qid}`, 'Jornada', IC.jornada, h === `#/q/${c.qid}` || h.startsWith(`#/q/${c.qid}/p/`)]);
-    items.push([`#/q/${c.qid}/tabla`, 'Tabla', IC.tabla, h === `#/q/${c.qid}/tabla`]);
+    items.push([`#/q/${c.qid}/tabla`, 'Tabla', IC.tabla, h.startsWith(`#/q/${c.qid}/tabla`)]);
   }
   if (c.gid && c.admin) items.push([`#/g/${c.gid}/admin`, 'Admin', IC.admin, h.startsWith(`#/g/${c.gid}/`)]);
   items.push(['#/perfil', 'Perfil', IC.perfil, h === '#/perfil' || h === '#/super']);
@@ -259,6 +260,7 @@ const RUTAS = [
   [/^#\/crear\/([A-Za-z0-9]+)$/, vistaCrear],
   [/^#\/q\/(\d+)$/, vistaJornada],
   [/^#\/q\/(\d+)\/tabla$/, vistaTabla],
+  [/^#\/q\/(\d+)\/tabla\/u\/(\d+)$/, vistaPersona],
   [/^#\/q\/(\d+)\/p\/(\d+)$/, vistaPartido],
   [/^#\/g\/(\d+)\/admin(?:\/(\d+))?$/, vistaAdmin],
   [/^#\/g\/(\d+)\/nueva$/, vistaNueva],
@@ -540,43 +542,103 @@ async function contextoQuiniela(qid) {
   } else if (!S.ctx.grupo && S.q) S.ctx.grupo = S.q.grupo.nombre;
 }
 
-function filaPos(f) {
+// Búsqueda sin acentos ni mayúsculas: "ramirez" encuentra a "Ramírez".
+const plano = (t) => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
+
+function filaPos(f, qid, { podio = false } = {}) {
   const ant = f.posicion_anterior, d = ant ? ant - f.posicion : 0;
   const mov = d > 0 ? `<span class="m sube" aria-label="Subió ${d}">▲${d}</span>` : d < 0 ? `<span class="m baja" aria-label="Bajó ${-d}">▼${-d}</span>` : `<span class="m igual" aria-label="Sin cambio">–</span>`;
-  const sub = f.exacto_estelar ? 'Marcador exacto del estelar' : f.distancia != null ? `A ${f.distancia} gol${f.distancia === 1 ? '' : 'es'} del estelar` : '';
-  return `<li class="pos-fila${f.es_yo ? ' yo' : ''}" data-nombre="${esc(f.nombre.toLowerCase())}">
+  const partes = [];
+  if (f.maximo != null && f.maximo > f.puntos) partes.push(`Hasta ${f.maximo} pts`);
+  if (f.exacto_estelar) partes.push(`${IC.estrellaMini} exacto`);
+  else if (f.distancia != null) partes.push(`${IC.estrellaMini} a ${f.distancia} gol${f.distancia === 1 ? '' : 'es'}`);
+  const vivo = f.en_vivo ? `<span class="vivo-mas" aria-label="${f.en_vivo} en vivo">+${f.en_vivo} en vivo</span>` : '';
+  return `<li class="pos-fila${f.es_yo ? ' yo' : ''}${podio ? ' de-podio' : ''}" data-nombre="${esc(plano(f.nombre))}"${podio ? ' hidden' : ''}>
+    <a class="pos-ir" href="#/q/${qid}/tabla/u/${f.usuario_id}" aria-label="Ver picks de ${esc(f.nombre)}">
     <span class="p">${f.posicion}°</span>${mov}<span class="avatar ch">${esc(ini(f.nombre))}</span>
-    <span class="n"><b>${f.es_yo ? 'Tú' : esc(f.nombre)}</b>${sub ? `<small>${sub}</small>` : ''}</span><span class="pt">${f.puntos}</span></li>`;
+    <span class="n"><b>${f.es_yo ? 'Tú' : esc(f.nombre)}</b>${partes.length ? `<small>${partes.join(' · ')}</small>` : ''}</span>
+    <span class="pt">${f.puntos}<small>${f.puntos === 1 ? 'pt' : 'pts'}</small>${vivo}</span></a></li>`;
 }
 
 async function vistaTabla(qid) {
   await asegurarYo();
   await contextoQuiniela(qid);
+  let busca = '';
+  const filtrar = () => {
+    const v = plano(busca), $l = document.getElementById('lista');
+    if (!$l) return;
+    const pod = document.getElementById('podio'), $x = document.getElementById('b-x'), $nada = document.getElementById('nadie');
+    if (pod) pod.hidden = !!v;
+    let n = 0;
+    $l.querySelectorAll('li').forEach((li) => {
+      const ver = v ? li.dataset.nombre.includes(v) : !li.classList.contains('de-podio');
+      li.hidden = !ver; if (ver) n++;
+    });
+    if ($x) $x.hidden = !busca;
+    if ($nada) $nada.hidden = !(v && !n);
+  };
   const pintarTabla = async (arriba) => {
     const t = await api(`/quinielas/${qid}/tabla`);
     const y = document.body.scrollTop;
+    const enfocado = document.activeElement && document.activeElement.id === 'b';
     const f = t.filas, yo = f.find((x) => x.es_yo);
-    const podio = f.length >= 3 ? `<section class="podio" aria-label="Podio">
-        ${[f[1], f[0], f[2]].map((x, i) => `<div class="${i === 1 ? 'uno' : ''}"><span class="avatar ch" style="${i === 1 ? 'width:52px;height:52px;border:2px solid var(--lima);color:var(--texto)' : 'width:44px;height:44px'}">${esc(ini(x.nombre))}</span>
-          <span class="nom">${x.es_yo ? 'Tú' : esc(x.nombre.split(' ')[0])}</span><span class="pts">${x.puntos}</span><span class="pos">${x.posicion}°</span></div>`).join('')}</section>` : '';
-    const lista = f.length >= 3 ? f.slice(3) : f;
+    const conPodio = f.length >= 3;
+    const podio = conPodio ? `<section class="podio" id="podio" aria-label="Podio">
+        ${[f[1], f[0], f[2]].map((x, i) => `<a href="#/q/${qid}/tabla/u/${x.usuario_id}" aria-label="Ver picks de ${esc(x.nombre)}" class="${i === 1 ? 'uno' : ''}"><span class="avatar ch" style="${i === 1 ? 'width:52px;height:52px;border:2px solid var(--lima);color:var(--texto)' : 'width:44px;height:44px'}">${esc(ini(x.nombre))}</span>
+          <span class="nom">${x.es_yo ? 'Tú' : esc(x.nombre.split(' ')[0])}</span><span class="pts">${x.puntos}<small style="font:600 11px Inter,sans-serif;color:var(--gris)"> pts</small></span><span class="pos">${x.posicion}°</span>${x.en_vivo ? `<span class="vivo-mas">+${x.en_vivo} en vivo</span>` : ''}</a>`).join('')}</section>` : '';
     const estado = t.quiniela.estado === 'cerrada' ? 'final' : 'provisional';
     pintar(cabecera('Tabla', `${f.length} participantes · ${t.terminados} de ${t.total} terminados · ${estado}`,
       { grupo: S.ctx.grupo, avatar: false, extra: t.en_juego ? `<span class="envivo" style="margin-top:28px">${t.en_juego} EN VIVO</span>` : '' }) + `
-      <div class="cuerpo" style="padding-bottom:${yo ? 80 : 0}px">${lineaPozo(t.pozo, { corta: true })}${podio}
-        ${f.length > 8 ? `<div class="buscar">${IC.lupa}<label class="oculto" for="b">Buscar participante</label><input id="b" type="search" placeholder="Buscar entre ${f.length}"></div>` : ''}
-        <ol class="lista" id="lista" aria-label="Posiciones">${lista.map(filaPos).join('')}</ol>
-        <p class="nota">Empate en puntos: desempata el marcador del partido estelar.</p></div>
-      ${yo ? `<a class="mi-lugar" href="#/q/${qid}" aria-label="Tu lugar">${filaPos(yo).replace('<li', '<div').replace('</li>', '</div>')}</a>` : ''}`);
+      <div class="cuerpo" style="padding-bottom:${yo ? 110 : 0}px">${lineaPozo(t.pozo, { corta: true })}
+        ${f.length > 8 ? `<div class="buscar">${IC.lupa}<label class="oculto" for="b">Buscar participante</label><input id="b" type="search" autocomplete="off" placeholder="Buscar entre ${f.length}" value="${esc(busca)}">
+          <button type="button" id="b-x" class="buscar-x" aria-label="Limpiar búsqueda" hidden>×</button></div>` : ''}
+        ${podio}
+        <ol class="lista" id="lista" aria-label="Posiciones">${f.map((x, i) => filaPos(x, qid, { podio: conPodio && i < 3 })).join('')}</ol>
+        <p class="nota" id="nadie" hidden>Nadie con ese nombre.</p>
+        <p class="nota">Toca a alguien para ver sus picks de los partidos que ya empezaron. "Hasta" = puntos que todavía puede alcanzar. La estrella es el desempate: a cuántos goles quedó su marcador del partido estelar.</p></div>
+      ${yo ? `<div class="mi-lugar">${filaPos(yo, qid).replace('<li', '<div').replace('</li>', '</div>').replace(' hidden>', '>')}</div>` : ''}`, { mantener: !arriba });
+    filtrar();
+    if (enfocado) { const b = document.getElementById('b'); b.focus(); b.setSelectionRange(busca.length, busca.length); }
     if (!arriba) document.body.scrollTop = y;
-    $app.oninput = (e) => {
-      if (e.target.id !== 'b') return;
-      const v = e.target.value.trim().toLowerCase();
-      $app.querySelectorAll('#lista li').forEach((li) => { li.hidden = v && !li.dataset.nombre.includes(v); });
+    $app.oninput = (e) => { if (e.target.id === 'b') { busca = e.target.value; filtrar(); } };
+    $app.onclick = (e) => {
+      if (e.target.closest('#b-x')) { busca = ''; const b = document.getElementById('b'); b.value = ''; filtrar(); b.focus(); }
     };
   };
   await pintarTabla(true);
   enVivo(qid, () => pintarTabla());
+}
+
+async function vistaPersona(qid, uid) {
+  await asegurarYo();
+  await contextoQuiniela(qid);
+  const pintarU = async () => {
+    const d = await api(`/quinielas/${qid}/personas/${uid}`);
+    const ac = (p) => (p.pick && !p.anulado && p.goles_local_90 != null ? resultado(p.goles_local_90, p.goles_visitante_90) === p.pick : null);
+    const filas = d.partidos.map((p) => {
+      const a = ac(p), vivo = p.estado === 'en_juego';
+      const marca = p.anulado ? '<span class="pp-est">Anulado</span>'
+        : !p.pick ? '<span class="pp-est">Sin pick</span>'
+        : a === null ? '<span class="pp-est">Por empezar</span>'
+        : `<span class="pp-est ${a ? 'si' : ''}">${vivo ? (a ? 'Va acertando' : 'Va fallando') : (a ? 'Acertó' : 'Falló')}</span>`;
+      return `<a class="pp" href="#/q/${qid}/p/${p.id}">
+        <div class="pp-eq">${escudo(p.local_logo, p.local_abrev, p.local)}<span>${esc(p.local_abrev || p.local)}</span>
+          <b class="pp-gol">${p.goles_local != null ? `${p.goles_local}–${p.goles_visitante}` : 'vs'}</b>
+          <span>${esc(p.visitante_abrev || p.visitante)}</span>${escudo(p.visitante_logo, p.visitante_abrev, p.visitante)}
+          ${p.es_estelar ? IC.estrella : ''}${vivo ? `<span class="envivo" style="font-size:10px">${esc(p.minuto || 'EN VIVO')}</span>` : ''}</div>
+        <div class="pp-pk"><span class="pk${a ? ' si' : ''}">${p.pick || '—'}</span>${marca}</div></a>`;
+    }).join('');
+    const des = d.desempate ? `<div class="cerrado" style="min-height:48px;justify-content:flex-start;gap:10px">${IC.estrella}<span>Marcador del estelar: <b>${d.desempate.goles_local} – ${d.desempate.goles_visitante}</b></span></div>` : '';
+    pintar(`<div style="padding:calc(12px + env(safe-area-inset-top)) 12px 0"><a href="#/q/${qid}/tabla" aria-label="Volver a la tabla" style="width:44px;height:44px;display:flex;align-items:center;justify-content:center;color:var(--texto)">${IC.atras}</a></div>
+      <section style="padding:0 20px 14px;display:flex;align-items:center;gap:14px"><span class="avatar ch" style="width:52px;height:52px">${esc(ini(d.nombre))}</span>
+        <div style="min-width:0"><h1 style="margin:0;font:700 22px 'Space Grotesk',sans-serif;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${d.es_yo ? 'Tus picks' : esc(d.nombre)}</h1>
+        <span style="font-size:13px;color:var(--gris)">${d.posicion ? `${d.posicion}° lugar · ` : ''}${d.puntos} ${d.puntos === 1 ? 'punto' : 'puntos'}</span></div></section>
+      <div class="cuerpo">${des}
+        ${filas ? `<div class="lista">${filas}</div>` : '<div class="aviso verde"><span style="font-size:14px;color:var(--suave);line-height:1.5">Todavía no empieza ningún partido. Los picks se revelan al pitazo inicial.</span></div>'}
+        ${d.por_revelar && filas ? `<p class="nota">${d.por_revelar} partido${d.por_revelar === 1 ? '' : 's'} por empezar: sus picks se ven al pitazo.</p>` : ''}</div>`, { mantener: true });
+  };
+  await pintarU();
+  enVivo(qid, pintarU);
 }
 
 // ------------------------------------------------------------------ partido (picks revelados)

@@ -771,9 +771,23 @@ def _rutas(app: FastAPI):
                FROM posiciones po JOIN usuarios u ON u.id=po.usuario_id
                LEFT JOIN participaciones pa ON pa.quiniela_id=po.quiniela_id AND pa.usuario_id=po.usuario_id
                WHERE po.quiniela_id=? ORDER BY po.posicion, u.nombre""", (qid,))]
-        estados = [r[0] for r in conn.execute(
-            """SELECT p.estado FROM quiniela_partidos qp JOIN partidos p ON p.id=qp.partido_id
-               WHERE qp.quiniela_id=?""", (qid,))]
+        partidos = [dict(r) for r in conn.execute(
+            """SELECT p.id, p.estado, p.goles_local_90, p.goles_visitante_90 FROM quiniela_partidos qp
+               JOIN partidos p ON p.id=qp.partido_id WHERE qp.quiniela_id=?""", (qid,))]
+        estados = [p["estado"] for p in partidos]
+        # Para leer mejor la tabla (5/12/2026): puntos que van sumando en vivo y hasta cuántos puede llegar cada quien.
+        def res(p):
+            gl, gv = p["goles_local_90"], p["goles_visitante_90"]
+            return None if gl is None or gv is None else ("L" if gl > gv else "V" if gv > gl else "E")
+        vivos = {p["id"]: res(p) for p in partidos if p["estado"] == "en_juego"}
+        abiertos = {p["id"] for p in partidos if p["estado"] not in ANULADOS and p["estado"] != "final"}
+        picks: dict = {}
+        for r in conn.execute("SELECT usuario_id, partido_id, pick FROM pronosticos WHERE quiniela_id=?", (qid,)):
+            picks.setdefault(r[0], {})[r[1]] = r[2]
+        for f in filas:
+            mp = picks.get(f["usuario_id"], {})
+            f["en_vivo"] = sum(1 for pid, r in vivos.items() if r and mp.get(pid) == r)
+            f["maximo"] = f["puntos"] - f["en_vivo"] + sum(1 for pid in abiertos if mp.get(pid))
         es_admin = _rol(conn, q["grupo_id"], u) in ADMINS or bool(u["es_superadmin"])
         ve_pozo = es_admin or _participa(conn, qid, u["id"])
         return {"quiniela": {"id": qid, "nombre": q["nombre"], "estado": q["estado"]},
@@ -781,6 +795,36 @@ def _rutas(app: FastAPI):
                 "terminados": sum(e == "final" for e in estados), "en_juego": sum(e == "en_juego" for e in estados),
                 "total": len(estados), "provisional": any(f["provisional"] for f in filas) if filas else True,
                 "filas": filas}
+
+    @app.get("/api/quinielas/{qid}/personas/{uid}")
+    def picks_de_persona(qid: int, uid: int, conn=Depends(db), u=Depends(usuario)):
+        """Picks de un participante, solo de los partidos que ya empezaron (regla: nada antes del pitazo)."""
+        q = _quiniela(conn, qid)
+        _exigir_miembro(conn, q["grupo_id"], u)
+        per = conn.execute("""SELECT u.id, u.nombre FROM participaciones pa JOIN usuarios u ON u.id=pa.usuario_id
+                              WHERE pa.quiniela_id=? AND pa.usuario_id=?""", (qid, uid)).fetchone()
+        if not per:
+            raise HTTPException(404, "Esa persona no participa en esta quiniela.")
+        ahora = ahora_utc()
+        mios = {r[0]: r[1] for r in conn.execute(
+            "SELECT partido_id, pick FROM pronosticos WHERE quiniela_id=? AND usuario_id=?", (qid, uid))}
+        lista, ocultos, estelar = [], 0, None
+        for p in conn.execute("""SELECT p.*, qp.es_estelar FROM quiniela_partidos qp JOIN partidos p ON p.id=qp.partido_id
+                                 WHERE qp.quiniela_id=? ORDER BY p.inicio_utc, p.id""", (qid,)):
+            if not _ya_empezo(p, ahora):
+                ocultos += 1
+                continue
+            lista.append(dict(_partido_publico(p), es_estelar=bool(p["es_estelar"]), pick=mios.get(p["id"]),
+                              anulado=p["estado"] in ANULADOS))
+            if p["es_estelar"]:
+                d = conn.execute("SELECT goles_local, goles_visitante FROM desempates WHERE quiniela_id=? AND usuario_id=?",
+                                 (qid, uid)).fetchone()
+                estelar = {"goles_local": d[0], "goles_visitante": d[1]} if d else None
+        pos = conn.execute("SELECT posicion, puntos FROM posiciones WHERE quiniela_id=? AND usuario_id=?",
+                           (qid, uid)).fetchone()
+        return {"usuario_id": per["id"], "nombre": per["nombre"], "es_yo": per["id"] == u["id"],
+                "posicion": pos[0] if pos else None, "puntos": pos[1] if pos else 0,
+                "partidos": lista, "por_revelar": ocultos, "desempate": estelar}
 
     @app.get("/api/quinielas/{qid}/partidos/{pid}")
     def picks_de_partido(qid: int, pid: int, conn=Depends(db), u=Depends(usuario)):

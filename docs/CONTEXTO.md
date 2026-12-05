@@ -23,7 +23,7 @@ y resultados que llegan solos.
   `C:\Users\carl-\OneDrive\Documentos\AUTOMATA\QUINIELA`.
 - **Diseño de referencia:** lienzo de Claude Design "Quiniela · Diseño de pantallas"
   (https://claude.ai/artifact/C6WTV2xMZxZMv7gjBo2puC): Entrada, Jornada, Partido en vivo, Tabla, Admin y logo.
-- **Pruebas:** 36 automáticas (`python -m unittest -v`), incluyen datos reales de ESPN del 26/11/2026.
+- **Pruebas:** 41 automáticas (`python -m unittest -v`), incluyen datos reales de ESPN del 26/11/2026.
 
 ### Funciona hoy
 - Entrada por **enlace de invitación** + nombre (sin contraseñas; sesión con token, en BD solo el hash).
@@ -60,7 +60,14 @@ y resultados que llegan solos.
   marcados. Se ve en la invitación (cada quiniela abierta), la Jornada y la Tabla; el mensaje de "Copiar
   invitación" incluye la entrada. El admin edita la entrada y el interruptor en Admin; con el pozo oculto los
   participantes solo ven la entrada.
-- **Tabla en vivo** (Server-Sent Events): podio, flechas sube/baja, buscador, tu lugar fijo abajo.
+- **Tabla en vivo** (Server-Sent Events): podio, flechas sube/baja, tu lugar fijo abajo. Desde el 5/12/2026:
+  buscador que sí filtra (incluye a los del podio, sin acentos ni mayúsculas, X para limpiar, "Nadie con ese
+  nombre", no se borra con las actualizaciones en vivo); "pts" bajo los puntos; "+N en vivo" para quien va
+  acertando un partido en juego; "Hasta N pts" (puntos que aún puede alcanzar: los suyos ya seguros + partidos
+  sin terminar con pick); estrella con la distancia del desempate (solo cuando el estelar ya tiene marcador).
+  Los empates comparten lugar (8°, 8°…). **Tocar a alguien** abre sus picks (`#/q/{id}/tabla/u/{uid}`,
+  `GET /api/quinielas/{id}/personas/{uid}`): solo partidos ya empezados, con acertó/falló, y su marcador del
+  estelar si ya empezó; los demás dicen "N partidos por empezar".
 - **Inicio:** todas las quinielas activas de todos tus grupos (varias a la vez), con picks faltantes.
 - **Admin del grupo:** armar quiniela (varias ligas, estrella = estelar; "Armar siguiente" crea otra en el
   mismo grupo sin cerrar la actual), pagos con filtros y "marcar todos",

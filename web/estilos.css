@@ -116,24 +116,27 @@ input::placeholder{color:var(--tenue)}
 .switch[aria-pressed="true"] span{background:var(--lima);justify-content:flex-end}
 
 .podio{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;align-items:end}
-.podio div{display:flex;flex-direction:column;align-items:center;gap:6px;padding:14px 6px;border-radius:18px;background:var(--sup);border:1px solid var(--linea);min-width:0}
-.podio div.uno{padding:20px 6px;background:var(--lima-osc);border-color:var(--lima-borde)}
+.podio>a{color:inherit;display:flex;flex-direction:column;align-items:center;gap:6px;padding:14px 6px;border-radius:18px;background:var(--sup);border:1px solid var(--linea);min-width:0}
+.podio>a.uno{padding:20px 6px;background:var(--lima-osc);border-color:var(--lima-borde)}
 .podio .nom{font-size:14px;font-weight:600;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .podio .pts{font:700 22px 'Space Grotesk',sans-serif}
 .podio .uno .pts{font-size:26px;color:var(--lima)}
 .podio .pos{font-size:12px;color:var(--gris)}
-.pos-fila{display:grid;grid-template-columns:30px 26px 34px minmax(0,1fr) auto;align-items:center;gap:8px;min-height:50px;padding:0 10px;border-radius:14px;background:var(--sup)}
-.lista li.pos-fila{display:grid;gap:8px;padding:0 10px}
+.pos-fila{display:block;border-radius:14px;background:var(--sup)}
+.pos-ir{display:grid;grid-template-columns:30px 26px 34px minmax(0,1fr) auto;align-items:center;gap:8px;min-height:54px;padding:6px 10px;color:inherit}
+.lista li.pos-fila{display:block;padding:0}
 .pos-fila.yo{background:var(--lima-osc);border:1px solid var(--lima-borde)}
 .pos-fila .p{font:700 15px 'Space Grotesk',sans-serif;color:var(--suave);text-align:center}
 .pos-fila .m{font-size:11px;font-weight:700;text-align:center}
 .pos-fila .n{display:flex;flex-direction:column;min-width:0}
 .pos-fila .n b{font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.pos-fila .n small{font-size:12px;color:var(--gris)}
-.pos-fila .pt{font:700 20px 'Space Grotesk',sans-serif;text-align:right;min-width:24px}
+.pos-fila .n small{font-size:12px;color:var(--gris);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pos-fila .pt{font:700 20px 'Space Grotesk',sans-serif;line-height:1;min-width:34px;display:flex;flex-direction:column;align-items:flex-end;gap:2px}
+.pos-fila .pt small{font:600 10px Inter,sans-serif;color:var(--gris);letter-spacing:.02em}
+.vivo-mas{font:700 10px Inter,sans-serif;color:var(--fondo);background:var(--lima);border-radius:999px;padding:2px 6px;white-space:nowrap}
 .sube{color:var(--lima)}.baja{color:var(--baja)}.igual{color:var(--tenue)}
 .mi-lugar{position:fixed;left:0;right:0;bottom:calc(80px + env(safe-area-inset-bottom));display:flex;justify-content:center;padding:0 12px;z-index:4}
-.mi-lugar .pos-fila{width:100%;max-width:496px;min-height:58px;box-shadow:0 -8px 24px rgba(0,0,0,.45)}
+.mi-lugar .pos-fila{width:100%;max-width:496px;box-shadow:0 -8px 24px rgba(0,0,0,.45)}
 
 .marcador-g{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;width:100%}
 .marcador-g .lado{display:flex;flex-direction:column;align-items:center;gap:8px;text-align:center;font-size:15px;font-weight:600}
@@ -163,3 +166,15 @@ input::placeholder{color:var(--tenue)}
 #aviso.ver{opacity:1}
 .cargando{padding:60px 0;text-align:center;color:var(--gris)}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+
+/* Solo en tabla y picks: que "hidden" sí oculte filas (antes el display de la fila le ganaba). */
+.lista>[hidden],.rejilla>[hidden],.buscar [hidden],.nota[hidden],.podio[hidden]{display:none!important}
+.buscar-x{position:absolute;right:2px;top:2px;width:44px;height:44px;border:none;background:transparent;color:var(--gris);font-size:22px;cursor:pointer}
+.buscar input::-webkit-search-cancel-button{-webkit-appearance:none}
+.pp{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:56px;padding:6px 12px;border-radius:14px;background:var(--sup);color:inherit}
+.pp-eq{display:flex;align-items:center;gap:6px;min-width:0;font-size:13px;font-weight:600}
+.pp-eq .escudo{width:26px;height:26px;font-size:9px}
+.pp-gol{font:700 15px 'Space Grotesk',sans-serif;padding:0 2px;white-space:nowrap}
+.pp-pk{display:flex;flex-direction:column;align-items:flex-end;gap:4px;flex:none}
+.pp-est{font-size:11px;color:var(--gris);white-space:nowrap}
+.pp-est.si{color:var(--lima)}

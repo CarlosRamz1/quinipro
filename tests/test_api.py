@@ -122,6 +122,33 @@ class TestFlujoCompleto(unittest.TestCase):
         # Un participante no ve el historial
         self.assertNotIn("historial", self.c.get(f"/api/quinielas/{qid}/partidos/{pid}", headers=self.h(beto)).json())
 
+    def test_tabla_en_vivo_maximo_y_picks_de_persona(self):
+        gid, qid, dueno = self._grupo_con_quiniela()
+        inv = self.c.get(f"/api/grupos/{gid}", headers=self.h(dueno)).json()["codigo_invitacion"]
+        beto = self.c.post("/api/unirse", json={"codigo": inv, "nombre": "Beto Pérez"}).json()["token"]
+        for pid, pick in zip(self.pids, "LEVL"):
+            self.c.put(f"/api/quinielas/{qid}/picks", headers=self.h(beto), json={"partido_id": pid, "pick": pick})
+        self.c.put(f"/api/quinielas/{qid}/desempate", headers=self.h(beto), json={"goles_local": 2, "goles_visitante": 1})
+        uid = self.c.get("/api/yo", headers=self.h(beto)).json()["usuario"]["id"]
+        # Antes del pitazo: nada revelado
+        r = self.c.get(f"/api/quinielas/{qid}/personas/{uid}", headers=self.h(dueno)).json()
+        self.assertEqual((r["partidos"], r["por_revelar"], r["desempate"]), ([], 4, None))
+        # Partido 0 (estelar) en juego 1-0: Beto va acertando
+        self.conn.execute("UPDATE partidos SET estado='en_juego', inicio_utc=?, goles_local=1, goles_visitante=0, "
+                          "goles_local_90=1, goles_visitante_90=0 WHERE id=?",
+                          (a_iso(ahora_utc() - timedelta(minutes=20)), self.pids[0]))
+        recalcular_quiniela(self.conn, qid)
+        self.conn.commit()
+        t = self.c.get(f"/api/quinielas/{qid}/tabla", headers=self.h(dueno)).json()
+        b = next(f for f in t["filas"] if f["usuario_id"] == uid)
+        a = next(f for f in t["filas"] if f["usuario_id"] != uid)
+        self.assertEqual((b["puntos"], b["en_vivo"], b["maximo"]), (1, 1, 4))
+        self.assertEqual((a["puntos"], a["en_vivo"], a["maximo"]), (0, 0, 0))  # sin picks no puede sumar
+        r = self.c.get(f"/api/quinielas/{qid}/personas/{uid}", headers=self.h(dueno)).json()
+        self.assertEqual([(p["id"], p["pick"]) for p in r["partidos"]], [(self.pids[0], "L")])
+        self.assertEqual((r["por_revelar"], r["desempate"]), (3, {"goles_local": 2, "goles_visitante": 1}))
+        self.assertEqual(self.c.get(f"/api/quinielas/{qid}/personas/99999", headers=self.h(dueno)).status_code, 404)
+
     def test_nombre_repetido_y_rescate(self):
         gid, qid, dueno = self._grupo_con_quiniela()
         inv = self.c.get(f"/api/grupos/{gid}", headers=self.h(dueno)).json()["codigo_invitacion"]
