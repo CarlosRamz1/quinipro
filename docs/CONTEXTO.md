@@ -23,7 +23,7 @@ y resultados que llegan solos.
   `C:\Users\carl-\OneDrive\Documentos\AUTOMATA\QUINIELA`.
 - **Diseño de referencia:** lienzo de Claude Design "Quiniela · Diseño de pantallas"
   (https://claude.ai/artifact/C6WTV2xMZxZMv7gjBo2puC): Entrada, Jornada, Partido en vivo, Tabla, Admin y logo.
-- **Pruebas:** 44 automáticas (`python -m unittest -v`), incluyen datos reales de ESPN del 26/11/2026.
+- **Pruebas:** 45 automáticas (`python -m unittest -v`), incluyen datos reales de ESPN del 26/11/2026.
 
 ### Funciona hoy
 - Entrada por **enlace de invitación** + nombre (sin contraseñas; sesión con token, en BD solo el hash).
@@ -87,6 +87,14 @@ y resultados que llegan solos.
   **Entrar a cualquier grupo sin ser miembro:** botón "Abrir" en la lista de grupos del panel de súper admin; se ve
   el aviso "Viendo como súper admin" y no sale en su tabla ni cuenta para su pozo (el servidor ya permitía todo;
   faltaba la puerta en la interfaz). No hay que hacerse co-admin de grupos ajenos: eso te vuelve participante.
+  **Seguimiento (7/12/2026, solo súper admin; quizá después algo para co-admins):** arriba del panel, cifras
+  (usuarios, con la app, en línea, usaron hoy/semana; `GET /api/super/resumen`) y botón "Seguimiento" por grupo
+  (`#/super/g/{id}`, `GET /api/super/grupos/{id}/seguimiento`): por quiniela abierta quién ya llenó (Completa /
+  Le faltan N / sin marcador estelar / Sin picks; solo cuenta, nunca dice cuáles) y "Copiar recordatorio para los
+  que faltan"; por miembro "En línea" (actividad < 3 min) o "Visto hace X" y "App instalada". Se anota en
+  `usuarios.ultimo_acceso_utc` (máx. 1 escritura/min) y `app_instalada_utc` (encabezado `X-QP-Modo: app` cuando
+  la app se abre en modo standalone). La app manda un latido `POST /api/latido` cada minuto mientras está a la vista.
+  "App instalada" cuenta desde el 7/12/2026 (quien ya la tenía aparece al abrirla desde el ícono).
 - **Instalar en mi celular:** detecta Android / iPhone Safari / iPhone en otro navegador / computadora y
   muestra pasos con dibujitos; tarjeta en la Jornada que se puede posponer 7 días.
 - **Barra de navegación flotante** tipo cápsula con efecto vidrio; la sección activa es una píldora lima.

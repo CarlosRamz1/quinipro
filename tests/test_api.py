@@ -174,6 +174,30 @@ class TestFlujoCompleto(unittest.TestCase):
         r = self.c.put(f"/api/quinielas/{qid}", headers=h, json={"nombre": "Sin estelar", "partidos": self.pids[:2], "estelar": self.pids[1]})
         self.assertEqual(r.status_code, 409)
 
+    def test_seguimiento_solo_super(self):
+        gid, qid, dueno = self._grupo_con_quiniela()
+        inv = self.c.get(f"/api/grupos/{gid}", headers=self.h(dueno)).json()["codigo_invitacion"]
+        beto = self.c.post("/api/unirse", json={"codigo": inv, "nombre": "Beto"}).json()["token"]
+        for pid in self.pids:
+            self.c.put(f"/api/quinielas/{qid}/picks", headers=self.h(beto), json={"partido_id": pid, "pick": "L"})
+        self.c.put(f"/api/quinielas/{qid}/desempate", headers=self.h(beto), json={"goles_local": 1, "goles_visitante": 0})
+        # Beto abre la app desde el ícono instalado
+        self.c.post("/api/latido", headers={**self.h(beto), "X-QP-Modo": "app"})
+        # El dueño (no súper) no puede verlo
+        self.assertEqual(self.c.get(f"/api/super/grupos/{gid}/seguimiento", headers=self.h(dueno)).status_code, 403)
+        self.assertEqual(self.c.get("/api/super/resumen", headers=self.h(dueno)).status_code, 403)
+        d = self.c.get(f"/api/super/grupos/{gid}/seguimiento", headers=self.h(self.sup_tok)).json()
+        q = d["quinielas"][0]
+        por_nombre = {p["nombre"]: p for p in q["participantes"]}
+        self.assertTrue(por_nombre["Beto"]["completa"])
+        self.assertFalse(any(p["completa"] for n, p in por_nombre.items() if n != "Beto"))
+        self.assertNotIn("pick", str(q["participantes"][0].keys()).replace("picks", ""))  # nunca dice cuáles
+        m = {x["nombre"]: x for x in d["miembros"]}
+        self.assertTrue(m["Beto"]["en_linea"] and m["Beto"]["app_instalada_utc"])
+        r = self.c.get("/api/super/resumen", headers=self.h(self.sup_tok)).json()
+        self.assertEqual(r["con_app"], 1)
+        self.assertGreaterEqual(r["en_linea"], 2)
+
     def test_nombre_repetido_y_rescate(self):
         gid, qid, dueno = self._grupo_con_quiniela()
         inv = self.c.get(f"/api/grupos/{gid}", headers=self.h(dueno)).json()["codigo_invitacion"]

@@ -179,3 +179,13 @@ input::placeholder{color:var(--tenue)}
 .pp-pk{display:flex;flex-direction:column;align-items:flex-end;gap:4px;flex:none}
 .pp-est{font-size:11px;color:var(--gris);white-space:nowrap}
 .pp-est.si{color:var(--lima)}
+
+/* Seguimiento (súper admin) */
+.seg-cifras{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.seg-cifras div{background:var(--sup);border:1px solid var(--linea);border-radius:14px;padding:12px 8px;display:flex;flex-direction:column;align-items:center;gap:2px}
+.seg-cifras b{font:700 24px 'Space Grotesk',sans-serif}
+.seg-cifras span{font-size:12px;color:var(--gris)}
+.seg-ok,.seg-falta,.seg-no{font-size:12px;font-weight:600;white-space:nowrap;flex:none}
+.seg-ok{color:var(--lima)}
+.seg-falta{color:var(--oro)}
+.seg-no{color:var(--gris)}

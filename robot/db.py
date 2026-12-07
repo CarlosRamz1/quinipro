@@ -50,6 +50,10 @@ def inicializar(conn: sqlite3.Connection):
     if "aviso" not in cols:
         conn.execute("ALTER TABLE quinielas ADD COLUMN aviso TEXT")
         conn.execute("ALTER TABLE quinielas ADD COLUMN aviso_utc TEXT")
+    ucols = {r[1] for r in conn.execute("PRAGMA table_info(usuarios)")}
+    if "ultimo_acceso_utc" not in ucols:   # seguimiento para el súper admin (7/12/2026)
+        conn.execute("ALTER TABLE usuarios ADD COLUMN ultimo_acceso_utc TEXT")
+        conn.execute("ALTER TABLE usuarios ADD COLUMN app_instalada_utc TEXT")
     for codigo, nombre, pais, af_id, anual in COMPETICIONES:
         conn.execute(
             """INSERT INTO competiciones (codigo, nombre, pais, apifootball_id, temporada_anual)

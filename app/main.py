@@ -72,8 +72,24 @@ def _token_de(authorization: Optional[str]) -> Optional[str]:
     return None
 
 
-def usuario_opcional(conn=Depends(db), authorization: Optional[str] = Header(None)):
-    return _usuario_por_token(conn, _token_de(authorization))
+def _anotar_actividad(conn, u, modo: Optional[str]):
+    """Seguimiento para el súper admin (7/12/2026): última vez que usó la app y si la abrió desde el ícono instalado.
+    Se escribe como mucho una vez por minuto por persona."""
+    ahora = ahora_utc()
+    hace_un_min = a_iso(ahora - timedelta(minutes=1))
+    conn.execute("""UPDATE usuarios SET ultimo_acceso_utc=? WHERE id=?
+                    AND (ultimo_acceso_utc IS NULL OR ultimo_acceso_utc < ?)""", (a_iso(ahora), u["id"], hace_un_min))
+    if modo == "app":
+        conn.execute("""UPDATE usuarios SET app_instalada_utc=? WHERE id=?
+                        AND (app_instalada_utc IS NULL OR app_instalada_utc < ?)""", (a_iso(ahora), u["id"], hace_un_min))
+
+
+def usuario_opcional(conn=Depends(db), authorization: Optional[str] = Header(None),
+                     x_qp_modo: Optional[str] = Header(None)):
+    u = _usuario_por_token(conn, _token_de(authorization))
+    if u is not None:
+        _anotar_actividad(conn, u, x_qp_modo)
+    return u
 
 
 def usuario(u=Depends(usuario_opcional)):
@@ -979,6 +995,64 @@ def _rutas(app: FastAPI):
                       (SELECT us.nombre FROM miembros d JOIN usuarios us ON us.id=d.usuario_id
                        WHERE d.grupo_id=g.id AND d.rol='dueno') AS dueno
                FROM grupos g LEFT JOIN miembros m ON m.grupo_id=g.id GROUP BY g.id ORDER BY g.id DESC""")]
+
+    @app.post("/api/latido")
+    def latido(u=Depends(usuario)):
+        """La app abierta avisa cada minuto que sigue ahí (para "En línea" del súper admin)."""
+        return {"ok": True}
+
+    @app.get("/api/super/resumen")
+    def resumen_super(conn=Depends(db), u=Depends(usuario)):
+        _exigir_super(u)
+        ahora = ahora_utc()
+        hace = lambda **kw: a_iso(ahora - timedelta(**kw))
+        q = lambda sql, *a: conn.execute(sql, a).fetchone()[0]
+        base = "FROM usuarios WHERE es_superadmin=0 AND EXISTS (SELECT 1 FROM miembros m WHERE m.usuario_id=usuarios.id)"
+        return {"grupos": q("SELECT COUNT(*) FROM grupos"),
+                "usuarios": q(f"SELECT COUNT(*) {base}"),
+                "con_app": q(f"SELECT COUNT(*) {base} AND app_instalada_utc IS NOT NULL"),
+                "en_linea": q(f"SELECT COUNT(*) {base} AND ultimo_acceso_utc >= ?", hace(minutes=3)),
+                "hoy": q(f"SELECT COUNT(*) {base} AND ultimo_acceso_utc >= ?", hace(hours=24)),
+                "semana": q(f"SELECT COUNT(*) {base} AND ultimo_acceso_utc >= ?", hace(days=7))}
+
+    @app.get("/api/super/grupos/{gid}/seguimiento")
+    def seguimiento_grupo(gid: int, conn=Depends(db), u=Depends(usuario)):
+        """Quién ya llenó, quién está en línea y quién tiene la app instalada. Solo súper admin.
+        Solo cuenta picks (nunca dice cuáles), así que no rompe la regla del pitazo."""
+        _exigir_super(u)
+        g = conn.execute("SELECT id, nombre FROM grupos WHERE id=?", (gid,)).fetchone()
+        if not g:
+            raise HTTPException(404, "Ese grupo no existe.")
+        ahora = ahora_utc()
+        miembros = [dict(r) for r in conn.execute(
+            """SELECT us.id, us.nombre, m.rol, us.ultimo_acceso_utc, us.app_instalada_utc FROM miembros m
+               JOIN usuarios us ON us.id=m.usuario_id WHERE m.grupo_id=? ORDER BY us.nombre COLLATE NOCASE""", (gid,))]
+        en_linea = a_iso(ahora - timedelta(minutes=3))
+        for m in miembros:
+            m["en_linea"] = bool(m["ultimo_acceso_utc"] and m["ultimo_acceso_utc"] >= en_linea)
+        quinielas = []
+        for q in conn.execute("SELECT id, nombre, estado FROM quinielas WHERE grupo_id=? AND estado!='cerrada' ORDER BY id DESC", (gid,)):
+            ps = conn.execute("""SELECT p.id, p.inicio_utc, p.estado, qp.es_estelar FROM quiniela_partidos qp
+                                 JOIN partidos p ON p.id=qp.partido_id WHERE qp.quiniela_id=?""", (q["id"],)).fetchall()
+            abiertos = [p for p in ps if not _ya_empezo(p, ahora)]
+            tiene_estelar = any(p["es_estelar"] for p in ps)
+            gente = []
+            for r in conn.execute(
+                    """SELECT us.id, us.nombre,
+                              (SELECT COUNT(*) FROM pronosticos pr WHERE pr.quiniela_id=pa.quiniela_id AND pr.usuario_id=us.id) AS picks,
+                              EXISTS (SELECT 1 FROM desempates d WHERE d.quiniela_id=pa.quiniela_id AND d.usuario_id=us.id) AS desempate
+                       FROM participaciones pa JOIN usuarios us ON us.id=pa.usuario_id
+                       WHERE pa.quiniela_id=? ORDER BY us.nombre COLLATE NOCASE""", (q["id"],)):
+                d = dict(r)
+                d["faltan"] = len(ps) - d["picks"]
+                d["falta_desempate"] = tiene_estelar and not d["desempate"]
+                d["completa"] = d["faltan"] == 0 and not d["falta_desempate"]
+                gente.append(d)
+            quinielas.append({"id": q["id"], "nombre": q["nombre"], "estado": q["estado"], "partidos": len(ps),
+                              "con_desempate": tiene_estelar,
+                              "cierra_utc": min((p["inicio_utc"] for p in abiertos), default=None),
+                              "participantes": gente})
+        return {"grupo": dict(g), "miembros": miembros, "quinielas": quinielas}
 
     @app.put("/api/super/partidos/{pid}")
     def corregir_partido(pid: int, datos: Correccion, conn=Depends(db), u=Depends(usuario)):

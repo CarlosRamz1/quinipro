@@ -32,8 +32,11 @@ function aviso(msg) {
   temporizadorAviso = setTimeout(() => el.classList.remove('ver'), 3200);
 }
 
+// ¿Abierta desde el ícono instalado? (seguimiento para el súper admin)
+const enAppInstalada = () => (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+
 async function api(ruta, { metodo = 'GET', datos } = {}) {
-  const h = { Accept: 'application/json' };
+  const h = { Accept: 'application/json', 'X-QP-Modo': enAppInstalada() ? 'app' : 'web' };
   if (S.token) h.Authorization = 'Bearer ' + S.token;
   if (datos !== undefined) h['Content-Type'] = 'application/json';
   const r = await fetch('/api' + ruta, { method: metodo, headers: h, body: datos !== undefined ? JSON.stringify(datos) : undefined });
@@ -222,7 +225,7 @@ function pintarNav() {
     items.push([`#/q/${c.qid}/tabla`, 'Tabla', IC.tabla, h.startsWith(`#/q/${c.qid}/tabla`)]);
   }
   if (c.gid && c.admin) items.push([`#/g/${c.gid}/admin`, 'Admin', IC.admin, h.startsWith(`#/g/${c.gid}/`)]);
-  items.push(['#/perfil', 'Perfil', IC.perfil, h === '#/perfil' || h === '#/super']);
+  items.push(['#/perfil', 'Perfil', IC.perfil, h === '#/perfil' || h.startsWith('#/super')]);
   document.getElementById('nav-in').innerHTML = items.map(([href, t, ic, act]) =>
     `<a href="${href}" aria-label="${t}"${act ? ' aria-current="page"' : ''}>${ic}<span>${t}</span></a>`).join('');
 }
@@ -267,6 +270,7 @@ const RUTAS = [
   [/^#\/g\/(\d+)\/editar\/(\d+)$/, vistaEditar],
   [/^#\/g\/(\d+)\/miembros$/, vistaMiembros],
   [/^#\/super$/, vistaSuper],
+  [/^#\/super\/g\/(\d+)$/, vistaSeguimiento],
   [/^#\/perfil$/, vistaPerfil],
   [/^#\/grupos$/, () => vistaInicio(true)],
   [/^#\/instalar$/, vistaInstalar],
@@ -1070,11 +1074,71 @@ async function vistaInstalar() {
 
 // ------------------------------------------------------------------ súper admin
 
+// Latido: con la app abierta y a la vista, avisa cada minuto (para "En línea" del súper admin).
+function latir() { if (S.token && document.visibilityState === 'visible') api('/latido', { metodo: 'POST' }).catch(() => {}); }
+setInterval(latir, 60000);
+document.addEventListener('visibilitychange', latir);
+
+// "hace 5 min", "hace 2 h", "hace 3 días"
+function haceCuanto(iso) {
+  if (!iso) return 'nunca';
+  const m = Math.max(0, Math.round((Date.now() - new Date(iso)) / 60000));
+  if (m < 1) return 'hace un momento';
+  if (m < 60) return `hace ${m} min`;
+  const h = Math.round(m / 60);
+  if (h < 24) return `hace ${h} h`;
+  const d = Math.round(h / 24);
+  return `hace ${d} día${d === 1 ? '' : 's'}`;
+}
+
+async function vistaSeguimiento(gid) {
+  await asegurarYo();
+  if (!S.yo.es_superadmin) return location.replace('#/');
+  const pintarS = async () => {
+    const d = await api(`/super/grupos/${gid}/seguimiento`);
+    const enLinea = d.miembros.filter((m) => m.en_linea).length, conApp = d.miembros.filter((m) => m.app_instalada_utc).length;
+    const bloqueQ = (q) => {
+      const listos = q.participantes.filter((p) => p.completa).length, faltan = q.participantes.filter((p) => !p.completa);
+      const estado = (p) => p.completa ? '<span class="seg-ok">Completa</span>'
+        : p.picks === 0 ? '<span class="seg-no">Sin picks</span>'
+        : `<span class="seg-falta">${p.faltan ? `Le falta${p.faltan === 1 ? '' : 'n'} ${p.faltan}` : ''}${p.faltan && p.falta_desempate ? ' · ' : ''}${p.falta_desempate ? 'sin marcador estelar' : ''}</span>`;
+      return `<section class="tarjeta"><b style="font-size:16px">${esc(q.nombre)}</b>
+        <span style="font-size:13px;color:var(--suave)"><b style="color:var(--lima)">${listos} de ${q.participantes.length}</b> completas · ${q.partidos} partidos${q.cierra_utc ? ` · el siguiente cierra ${cuando(q.cierra_utc)}` : ''}</span>
+        <ul class="lista">${[...faltan, ...q.participantes.filter((p) => p.completa)].map((p) => `<li style="padding:8px 10px;min-height:44px"><span class="nom">${esc(p.nombre)}</span>${estado(p)}</li>`).join('')}</ul>
+        ${faltan.length && q.cierra_utc ? `<button class="boton sec" type="button" data-recordar="${q.id}">Copiar recordatorio para los que faltan</button>` : ''}</section>`;
+    };
+    pintar(`<div style="padding:calc(12px + env(safe-area-inset-top)) 12px 0"><a href="#/super" aria-label="Volver al panel" style="width:44px;height:44px;display:flex;align-items:center;justify-content:center;color:var(--texto)">${IC.atras}</a></div>
+      <section style="padding:0 20px 14px"><h1 style="margin:0;font:700 24px 'Space Grotesk',sans-serif">${esc(d.grupo.nombre)}</h1>
+        <span style="font-size:13px;color:var(--gris)">Seguimiento · solo tú lo ves</span></section>
+      <div class="cuerpo">
+        <div class="seg-cifras"><div><b>${d.miembros.length}</b><span>miembros</span></div><div><b>${enLinea}</b><span>en línea</span></div><div><b>${conApp}</b><span>con la app</span></div></div>
+        <span class="titulo-sec">Quién ya llenó</span>
+        ${d.quinielas.map(bloqueQ).join('') || '<p class="nota" style="text-align:left">No hay quinielas abiertas.</p>'}
+        <span class="titulo-sec">Miembros</span>
+        <ul class="lista">${d.miembros.map((m) => `<li style="padding:8px 10px;min-height:52px"><span class="nom">${esc(m.nombre)}<br><small style="color:var(--gris)">${m.en_linea ? '<b style="color:var(--lima)">En línea</b>' : `Visto ${haceCuanto(m.ultimo_acceso_utc)}`}</small></span>
+          <span class="${m.app_instalada_utc ? 'seg-ok' : 'seg-no'}">${m.app_instalada_utc ? 'App instalada' : 'Sin app'}</span></li>`).join('')}</ul>
+        <p class="nota">"En línea" = tiene la app abierta ahorita. "App instalada" cuenta desde el 7/12/2026: quien ya la tenía aparece en cuanto la abra desde el ícono. Solo se cuentan picks, nunca se ven cuáles.</p></div>`, { mantener: true });
+    $app.onclick = async (e) => {
+      const b = e.target.closest('[data-recordar]');
+      if (!b) return;
+      const q = d.quinielas.find((x) => x.id === +b.dataset.recordar);
+      const nombres = q.participantes.filter((p) => !p.completa).map((p) => p.nombre.split(' ')[0]).join(', ');
+      const texto = `Les falta llenar la quiniela "${q.nombre}": ${nombres}. El siguiente partido cierra ${cuando(q.cierra_utc)}. Entren a ${location.origin}`;
+      try { await navigator.clipboard.writeText(texto); aviso('Recordatorio copiado. Pégalo en WhatsApp.'); } catch { aviso(texto); }
+    };
+  };
+  await pintarS();
+  clearInterval(S.relojSeg);
+  S.relojSeg = setInterval(() => { if (location.hash === `#/super/g/${gid}`) pintarS().catch(() => {}); else clearInterval(S.relojSeg); }, 30000);
+}
+
 async function vistaSuper() {
   await asegurarYo();
   if (!S.yo.es_superadmin) return location.replace('#/');
-  const [codigos, revisar, grupos] = await Promise.all([api('/super/codigos'), api('/super/revisar'), api('/super/grupos')]);
+  const [codigos, revisar, grupos, res] = await Promise.all([api('/super/codigos'), api('/super/revisar'), api('/super/grupos'), api('/super/resumen')]);
   pintar(cabecera('Súper admin', 'Solo tú ves esta pantalla.', { avatar: false }) + `<div class="cuerpo">
+    <div class="seg-cifras"><div><b>${res.usuarios}</b><span>usuarios</span></div><div><b>${res.con_app}</b><span>con la app</span></div><div><b>${res.en_linea}</b><span>en línea</span></div></div>
+    <span style="font-size:13px;color:var(--gris);text-align:center">${res.grupos} grupo${res.grupos === 1 ? '' : 's'} · ${res.hoy} usaron la app hoy · ${res.semana} esta semana</span>
     <section class="tarjeta"><b style="font-size:16px">Que otra persona cree su propio grupo</b>
       <span style="font-size:13px;color:var(--suave);line-height:1.5">Genera un enlace para que alguien arme un grupo <b>aparte</b> (por ejemplo, su quiniela con sus amigos). Esa persona será la dueña de su grupo. Cada enlace sirve una sola vez.</span>
       <div class="campo"><label for="nota">Nota para recordar a quién se lo diste</label><input id="nota" maxlength="80" placeholder="Ej. Grupo de mi hermano"></div>
@@ -1090,6 +1154,7 @@ async function vistaSuper() {
         <button class="boton sec" type="button" data-anular="${p.id}" style="width:auto">Anular</button></div></section>`).join('') || '<p class="nota" style="text-align:left">Nada por revisar.</p>'}
     <span class="titulo-sec">Grupos (${grupos.length})</span>
     <ul class="lista">${grupos.map((g) => `<li style="padding:10px"><span class="nom"><a href="#/g/${g.id}/admin" style="color:var(--texto)">${esc(g.nombre)}</a><br><small style="color:var(--gris)">${g.miembros} miembros · dueño: ${esc(g.dueno || '—')}</small></span>
+      <a class="boton sec" href="#/super/g/${g.id}" style="width:auto;min-height:44px;font-size:13px;padding:0 12px">Seguimiento</a>
       <a class="boton sec" href="#/g/${g.id}/admin" style="width:auto;min-height:40px;font-size:13px;padding:0 16px">Abrir</a>
       <button class="boton sec" type="button" data-borrar-g="${g.id}" style="width:auto;min-height:40px;font-size:13px;color:var(--baja)">Borrar</button></li>`).join('') || '<li><span class="nom" style="color:var(--gris)">Sin grupos</span></li>'}</ul>
     <span class="titulo-sec">Enlaces que has generado</span>

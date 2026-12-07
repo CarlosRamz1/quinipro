@@ -49,6 +49,8 @@ CREATE TABLE IF NOT EXISTS usuarios (
     telefono        TEXT UNIQUE,
     token_hash      TEXT UNIQUE,                   -- sesión sin contraseña (se guarda solo el hash)
     es_superadmin   INTEGER NOT NULL DEFAULT 0,    -- solo se asigna desde el servidor (app.admin)
+    ultimo_acceso_utc TEXT,                        -- última vez que usó la app (se anota cada ~1 min)
+    app_instalada_utc TEXT,                        -- última vez que la abrió desde el ícono instalado
     creado_utc      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now'))
 );
 
