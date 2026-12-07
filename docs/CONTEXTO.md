@@ -23,7 +23,7 @@ y resultados que llegan solos.
   `C:\Users\carl-\OneDrive\Documentos\AUTOMATA\QUINIELA`.
 - **Diseño de referencia:** lienzo de Claude Design "Quiniela · Diseño de pantallas"
   (https://claude.ai/artifact/C6WTV2xMZxZMv7gjBo2puC): Entrada, Jornada, Partido en vivo, Tabla, Admin y logo.
-- **Pruebas:** 42 automáticas (`python -m unittest -v`), incluyen datos reales de ESPN del 26/11/2026.
+- **Pruebas:** 43 automáticas (`python -m unittest -v`), incluyen datos reales de ESPN del 26/11/2026.
 
 ### Funciona hoy
 - Entrada por **enlace de invitación** + nombre (sin contraseñas; sesión con token, en BD solo el hash).
@@ -76,6 +76,10 @@ y resultados que llegan solos.
   que no han empezado y cambiar el estelar (si ni el actual ni el nuevo empezaron; se borran los marcadores de
   desempate). Queda en bitácora y los participantes ven en la Jornada "El admin cambió esta quiniela: …" hasta
   tocar "Entendido" (`quinielas.aviso`/`aviso_utc`). No se edita una quiniela terminada.
+- **Desempate opcional (7/12/2026):** switch "Desempate con partido estelar" en Armar y Editar (encendido por
+  default). Apagado = `estelar: null`, sin tarjeta de marcador en la Jornada, sin estrella en la Tabla
+  (`tabla.con_desempate=false`) y los empatados comparten lugar. Al editar solo se activa/quita si no ha empezado
+  ningún partido de la quiniela (409 si ya arrancó).
 - **Súper admin:** enlaces de un solo uso para que otra persona cree su propio grupo (con nota de a quién se
   dio; los no usados se pueden cancelar; al borrar un grupo se borra también su enlace), corregir marcadores
   "por revisar", ver y borrar cualquier grupo. Los permisos dentro de un grupo (co-admin) se dan en

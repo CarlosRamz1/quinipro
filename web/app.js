@@ -595,7 +595,7 @@ async function vistaTabla(qid) {
         ${podio}
         <ol class="lista" id="lista" aria-label="Posiciones">${f.map((x, i) => filaPos(x, qid, { podio: conPodio && i < 3 })).join('')}</ol>
         <p class="nota" id="nadie" hidden>Nadie con ese nombre.</p>
-        <p class="nota">Toca a alguien para ver sus picks de los partidos que ya empezaron. "Hasta" = puntos que todavía puede alcanzar. La estrella es el desempate: a cuántos goles quedó su marcador del partido estelar.</p></div>
+        <p class="nota">Toca a alguien para ver sus picks de los partidos que ya empezaron. "Hasta" = puntos que todavía puede alcanzar. ${t.con_desempate === false ? 'Sin desempate: si empatan en puntos, comparten el lugar.' : 'La estrella es el desempate: a cuántos goles quedó su marcador del partido estelar.'}</p></div>
       ${yo ? `<div class="mi-lugar">${filaPos(yo, qid).replace('<li', '<div').replace('</li>', '</div>').replace(' hidden>', '>')}</div>` : ''}`, { mantener: !arriba });
     filtrar();
     if (enfocado) { const b = document.getElementById('b'); b.focus(); b.setSelectionRange(busca.length, busca.length); }
@@ -810,7 +810,7 @@ async function vistaNueva(gid) {
   const activas = comps.filter((c) => partidos.some((p) => p.competicion === c.codigo));
   const elegidas = new Set(activas.slice(0, 3).map((c) => c.codigo));
   const sel = new Set();
-  let estelar = null;
+  let estelar = null, conDesempate = true;
   const hoy = new Intl.DateTimeFormat('es-MX', { timeZone: TZ, day: '2-digit', month: '2-digit' }).format(new Date());
   let nombre = `Jornada ${hoy}`, cuota = '';
   let primera = true;
@@ -820,23 +820,25 @@ async function vistaNueva(gid) {
     const porLiga = {};
     vis.forEach((p) => { (porLiga[p.competicion_nombre] ||= []).push(p); });
     const est = partidos.find((p) => p.id === estelar);
-    pintar(cabecera('Armar quiniela', 'Elige partidos de una o varias ligas y marca el estelar con la estrella.', { grupo: g.nombre, avatar: false }) + `<div class="cuerpo">
+    pintar(cabecera('Armar quiniela', conDesempate ? 'Elige partidos de una o varias ligas y marca el estelar con la estrella.' : 'Elige partidos de una o varias ligas.', { grupo: g.nombre, avatar: false }) + `<div class="cuerpo">
       <div class="campo"><label for="nom">Nombre</label><input id="nom" maxlength="60" value="${esc(nombre)}"></div>
       <div class="campo"><label for="cuota">Entrada por persona en pesos (opcional, solo informativa)</label><input id="cuota" type="number" inputmode="numeric" min="0" max="1000000" placeholder="Ej. 50" value="${esc(cuota)}"></div>
+      <div class="tarjeta" style="padding:12px 14px"><div style="display:flex;align-items:center;gap:12px;min-height:44px"><span style="flex:1;font-size:14px;color:var(--suave)">Desempate con partido estelar<br><small style="color:var(--gris)">${conDesempate ? 'Cada quien pone el marcador de un partido; desempata quien quede más cerca.' : 'Sin desempate: si empatan en puntos, comparten el lugar.'}</small></span>
+          <button class="switch" type="button" data-acc="desempate" aria-pressed="${conDesempate}" aria-label="Desempate con partido estelar"><span></span></button></div></div>
       <span class="titulo-sec">Ligas con partidos en los próximos 10 días</span>
       <div style="display:flex;gap:8px;flex-wrap:wrap">${activas.map((c) => `<button type="button" class="chip" data-liga="${esc(c.codigo)}" aria-pressed="${elegidas.has(c.codigo)}" style="border:1px solid ${elegidas.has(c.codigo) ? 'var(--lima)' : 'var(--linea2)'};color:${elegidas.has(c.codigo) ? 'var(--lima)' : 'var(--suave)'};min-height:40px;cursor:pointer">${esc(c.nombre)}</button>`).join('') || '<span class="nota">No hay partidos próximos. El robot los carga automáticamente.</span>'}</div>
       ${Object.entries(porLiga).map(([liga, ps]) => `<span class="titulo-sec">${esc(liga)}</span>${ps.map((p) => `
         <label class="check"><input type="checkbox" data-sel="${p.id}" ${sel.has(p.id) ? 'checked' : ''}>
           <span class="info"><b>${esc(p.local)} vs ${esc(p.visitante)}</b><small>${cuando(p.inicio_utc)}</small></span>
-          <button type="button" class="estrella" data-est="${p.id}" aria-pressed="${estelar === p.id}" aria-label="Hacer estelar ${esc(p.local)} vs ${esc(p.visitante)}">${IC.estrellaBtn}</button></label>`).join('')}`).join('')}
+          ${conDesempate ? `<button type="button" class="estrella" data-est="${p.id}" aria-pressed="${estelar === p.id}" aria-label="Hacer estelar ${esc(p.local)} vs ${esc(p.visitante)}">${IC.estrellaBtn}</button>` : ''}</label>`).join('')}`).join('')}
       <span class="titulo-sec">Quién participa · ${miembros.length - fuera.size} de ${miembros.length}</span>
       ${miembros.map((m) => `<label class="check"><input type="checkbox" data-part="${m.id}" ${fuera.has(m.id) ? '' : 'checked'}>
           <span class="info"><b>${m.id === S.yo.id ? 'Tú' : esc(m.nombre)}${m.nuevo ? ' <span class="chip" style="font-size:11px;padding:2px 8px;margin-left:6px;color:var(--lima);border:1px solid var(--lima-borde)">Nuevo</span>' : ''}</b>
           ${m.nuevo ? '<small>Se unió después de que arrancó la quiniela anterior</small>' : ''}</span></label>`).join('')}
       <p class="nota">Quien se una antes del primer pitazo entra solo a esta quiniela; quien llegue después, a partir de la siguiente.</p>
       <div style="position:sticky;bottom:calc(84px + env(safe-area-inset-bottom));background:var(--fondo);padding:10px 0;display:flex;flex-direction:column;gap:8px">
-        <span style="font-size:13px;color:var(--gris)">${sel.size} partido${sel.size === 1 ? '' : 's'} · estelar: ${est ? esc(`${est.local} vs ${est.visitante}`) : '<b style="color:var(--oro)">toca la estrella de uno</b>'}</span>
-        <button class="boton" type="button" data-acc="crear" ${sel.size && est && fuera.size < miembros.length ? '' : 'disabled'}>Crear quiniela</button></div></div>`, { mantener: !primera });
+        <span style="font-size:13px;color:var(--gris)">${sel.size} partido${sel.size === 1 ? '' : 's'} · ${!conDesempate ? 'sin desempate' : `estelar: ${est ? esc(`${est.local} vs ${est.visitante}`) : '<b style="color:var(--oro)">toca la estrella de uno</b>'}`}</span>
+        <button class="boton" type="button" data-acc="crear" ${sel.size && (est || !conDesempate) && fuera.size < miembros.length ? '' : 'disabled'}>Crear quiniela</button></div></div>`, { mantener: !primera });
     primera = false;
     $app.onclick = clickN; $app.onchange = cambioN; $app.oninput = (e) => { if (e.target.id === 'nom') nombre = e.target.value; if (e.target.id === 'cuota') cuota = e.target.value; };
   };
@@ -852,10 +854,11 @@ async function vistaNueva(gid) {
     if (!b) return;
     if (b.dataset.liga) { elegidas.has(b.dataset.liga) ? elegidas.delete(b.dataset.liga) : elegidas.add(b.dataset.liga); pintarN(); }
     else if (b.dataset.est) { e.preventDefault(); const id = +b.dataset.est; estelar = estelar === id ? null : id; if (estelar) sel.add(id); pintarN(); }
+    else if (b.dataset.acc === 'desempate') { conDesempate = !conDesempate; pintarN(); }
     else if (b.dataset.acc === 'crear') {
       b.disabled = true;
       try {
-        const r = await api(`/grupos/${gid}/quinielas`, { metodo: 'POST', datos: { nombre: nombre.trim(), partidos: [...sel], estelar, cuota: Math.round(+cuota) > 0 ? Math.round(+cuota) : null, tipo: elegidas.size > 1 ? 'mixta' : 'jornada',
+        const r = await api(`/grupos/${gid}/quinielas`, { metodo: 'POST', datos: { nombre: nombre.trim(), partidos: [...sel], estelar: conDesempate ? estelar : null, cuota: Math.round(+cuota) > 0 ? Math.round(+cuota) : null, tipo: elegidas.size > 1 ? 'mixta' : 'jornada',
           participantes: fuera.size ? miembros.filter((m) => !fuera.has(m.id)).map((m) => m.id) : null } });
         aviso('Quiniela creada. Comparte la invitación.');
         location.hash = `#/q/${r.id}`;
@@ -877,32 +880,37 @@ async function vistaEditar(gid, qid) {
   const idsQ = new Set(enQ.map((p) => p.id));
   const sel = new Set(enQ.map((p) => p.id));
   const estOriginal = enQ.find((p) => p.es_estelar)?.id ?? null;
-  let estelar = estOriginal, nombre = q.nombre, primera = true;
+  let estelar = estOriginal, nombre = q.nombre, primera = true, conDesempate = estOriginal != null;
+  const arrancada = enQ.some(empezo);   // ya pitó algún partido: el desempate queda fijo
   const disponibles = proximos.filter((p) => !idsQ.has(p.id) && !empezo(p));
   const ligas = [...new Set(disponibles.map((p) => p.competicion_nombre))];
   const abiertas = new Set();
   const estBloqueado = estOriginal && empezo(enQ.find((p) => p.id === estOriginal));
   const fila = (p, bloqueado) => `<label class="check"><input type="checkbox" data-sel="${p.id}" ${sel.has(p.id) ? 'checked' : ''} ${bloqueado ? 'disabled' : ''}>
       <span class="info"><b>${esc(p.local)} vs ${esc(p.visitante)}</b><small>${bloqueado ? 'Ya empezó: no se puede quitar' : cuando(p.inicio_utc)}</small></span>
-      <button type="button" class="estrella" data-est="${p.id}" aria-pressed="${estelar === p.id}" ${bloqueado || estBloqueado ? 'disabled' : ''} aria-label="Hacer estelar ${esc(p.local)} vs ${esc(p.visitante)}">${IC.estrellaBtn}</button></label>`;
+      ${conDesempate ? `<button type="button" class="estrella" data-est="${p.id}" aria-pressed="${estelar === p.id}" ${bloqueado || estBloqueado ? 'disabled' : ''} aria-label="Hacer estelar ${esc(p.local)} vs ${esc(p.visitante)}">${IC.estrellaBtn}</button>` : ''}</label>`;
 
   const pintarE = () => {
     const todos = [...enQ, ...disponibles];
     const est = todos.find((p) => p.id === estelar);
     const quita = enQ.filter((p) => !sel.has(p.id)).length, agrega = disponibles.filter((p) => sel.has(p.id)).length;
-    const cambiaEst = estelar !== estOriginal;
+    const estFinal = conDesempate ? estelar : null;
+    const cambiaEst = estFinal !== estOriginal;
     pintar(cabecera('Editar quiniela', 'Solo puedes mover partidos que todavía no empiezan.', { grupo: g.nombre, avatar: false }) + `<div class="cuerpo">
       <div class="campo"><label for="nom">Nombre</label><input id="nom" maxlength="60" value="${esc(nombre)}"></div>
+      <div class="tarjeta" style="padding:12px 14px"><div style="display:flex;align-items:center;gap:12px;min-height:44px"><span style="flex:1;font-size:14px;color:var(--suave)">Desempate con partido estelar<br><small style="color:var(--gris)">${conDesempate ? 'Cada quien pone el marcador de un partido; desempata quien quede más cerca.' : 'Sin desempate: si empatan en puntos, comparten el lugar.'}</small></span>
+          <button class="switch" type="button" data-acc="desempate" aria-pressed="${conDesempate}" aria-label="Desempate con partido estelar"${arrancada ? ' disabled' : ''}><span></span></button></div></div>
+      ${arrancada ? '<p class="nota">La quiniela ya arrancó: el desempate ya no se puede activar ni quitar.</p>' : ''}
       <span class="titulo-sec">En esta quiniela</span>
       ${enQ.map((p) => fila(p, empezo(p))).join('')}
-      ${estBloqueado ? '<p class="nota">El partido estelar ya empezó, así que ya no se puede cambiar.</p>' : '<p class="nota">Toca la estrella para cambiar el partido estelar. Si lo cambias, todos vuelven a poner su marcador de desempate.</p>'}
+      ${!conDesempate ? '' : estBloqueado ? '<p class="nota">El partido estelar ya empezó, así que ya no se puede cambiar.</p>' : '<p class="nota">Toca la estrella para cambiar el partido estelar. Si lo cambias, todos vuelven a poner su marcador de desempate.</p>'}
       ${ligas.length ? `<span class="titulo-sec">Agregar partidos (próximos 10 días)</span>
         ${ligas.map((l) => `<button type="button" class="chip" data-liga="${esc(l)}" aria-pressed="${abiertas.has(l)}" style="border:1px solid ${abiertas.has(l) ? 'var(--lima)' : 'var(--linea2)'};color:${abiertas.has(l) ? 'var(--lima)' : 'var(--suave)'};min-height:40px;cursor:pointer;margin:0 8px 8px 0">${esc(l)}</button>`).join('')}
         ${ligas.filter((l) => abiertas.has(l)).map((l) => `<span class="titulo-sec">${esc(l)}</span>${disponibles.filter((p) => p.competicion_nombre === l).map((p) => fila(p, false)).join('')}`).join('')}` : ''}
       <div style="position:sticky;bottom:calc(84px + env(safe-area-inset-bottom));background:var(--fondo);padding:10px 0;display:flex;flex-direction:column;gap:8px">
-        <span style="font-size:13px;color:var(--gris)">${sel.size} partido${sel.size === 1 ? '' : 's'}${agrega ? ` · +${agrega}` : ''}${quita ? ` · −${quita}` : ''} · estelar: ${est ? esc(`${est.local} vs ${est.visitante}`) : '<b style="color:var(--oro)">toca la estrella de uno</b>'}</span>
-        ${cambiaEst ? '<span style="font-size:13px;color:var(--oro)">Al guardar se borran los marcadores de desempate y todos reciben un aviso para ponerlo de nuevo.</span>' : ''}
-        <button class="boton" type="button" data-acc="guardar" ${sel.size && est ? '' : 'disabled'}>Guardar cambios</button>
+        <span style="font-size:13px;color:var(--gris)">${sel.size} partido${sel.size === 1 ? '' : 's'}${agrega ? ` · +${agrega}` : ''}${quita ? ` · −${quita}` : ''} · ${!conDesempate ? 'sin desempate' : `estelar: ${est ? esc(`${est.local} vs ${est.visitante}`) : '<b style="color:var(--oro)">toca la estrella de uno</b>'}`}</span>
+        ${cambiaEst ? `<span style="font-size:13px;color:var(--oro)">${!conDesempate ? 'Al guardar se quita el desempate: si empatan en puntos, comparten el lugar. Todos reciben un aviso.' : estOriginal == null ? 'Al guardar se activa el desempate: todos reciben un aviso para poner su marcador.' : 'Al guardar se borran los marcadores de desempate y todos reciben un aviso para ponerlo de nuevo.'}</span>` : ''}
+        <button class="boton" type="button" data-acc="guardar" ${sel.size && (est || !conDesempate) ? '' : 'disabled'}>Guardar cambios</button>
         <a class="boton sec" href="#/g/${gid}/admin/${qid}">Cancelar</a></div></div>`, { mantener: !primera });
     primera = false;
     $app.onclick = clickE; $app.onchange = cambioE; $app.oninput = (e) => { if (e.target.id === 'nom') nombre = e.target.value; };
@@ -918,11 +926,13 @@ async function vistaEditar(gid, qid) {
     if (!b) return;
     if (b.dataset.liga) { abiertas.has(b.dataset.liga) ? abiertas.delete(b.dataset.liga) : abiertas.add(b.dataset.liga); pintarE(); }
     else if (b.dataset.est) { e.preventDefault(); const id = +b.dataset.est; estelar = estelar === id ? null : id; if (estelar) sel.add(id); pintarE(); }
+    else if (b.dataset.acc === 'desempate') { conDesempate = !conDesempate; pintarE(); }
     else if (b.dataset.acc === 'guardar') {
-      if (estelar !== estOriginal && !confirmado(b)) return;
+      const estFinal = conDesempate ? estelar : null;
+      if (estFinal !== estOriginal && !confirmado(b)) return;
       b.disabled = true;
       try {
-        const r = await api(`/quinielas/${qid}`, { metodo: 'PUT', datos: { nombre: nombre.trim(), partidos: [...sel], estelar } });
+        const r = await api(`/quinielas/${qid}`, { metodo: 'PUT', datos: { nombre: nombre.trim(), partidos: [...sel], estelar: estFinal } });
         aviso(r.cambios.length ? 'Cambios guardados.' : 'No había cambios.');
         location.hash = `#/g/${gid}/admin/${qid}`;
       } catch (err) { aviso(err.message); b.disabled = false; }

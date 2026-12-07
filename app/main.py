@@ -241,17 +241,18 @@ class NuevaQuiniela(BaseModel):
     nombre: str = Field(min_length=2, max_length=60)
     tipo: Literal["jornada", "mixta", "torneo"] = "mixta"
     partidos: list[int] = Field(min_length=1, max_length=20)
-    estelar: int
+    estelar: Optional[int] = None
     cuota_texto: Optional[str] = Field(None, max_length=30)
     cuota: Optional[int] = Field(None, ge=0, le=1_000_000)
     mostrar_pozo: bool = True
     participantes: Optional[list[int]] = None   # None = todos los miembros
+    # None = sin desempate con partido estelar (7/12/2026: es opcional)
 
 
 class EditarQuiniela(BaseModel):
     nombre: str = Field(..., min_length=1, max_length=60)
     partidos: list[int] = Field(..., min_length=1, max_length=60)
-    estelar: int
+    estelar: Optional[int] = None   # None = sin desempate
 
 
 class Cuota(BaseModel):
@@ -561,7 +562,7 @@ def _rutas(app: FastAPI):
     def crear_quiniela(gid: int, datos: NuevaQuiniela, conn=Depends(db), u=Depends(usuario)):
         _exigir_admin(conn, gid, u)
         ids = list(dict.fromkeys(datos.partidos))
-        if datos.estelar not in ids:
+        if datos.estelar is not None and datos.estelar not in ids:
             raise HTTPException(422, "El partido estelar debe estar entre los partidos elegidos.")
         ahora = ahora_utc()
         filas = conn.execute(f"SELECT * FROM partidos WHERE id IN ({','.join('?' * len(ids))})", ids).fetchall()
@@ -602,7 +603,7 @@ def _rutas(app: FastAPI):
             """SELECT qp.partido_id, qp.es_estelar, qp.orden, p.estado, p.inicio_utc, p.local, p.visitante
                FROM quiniela_partidos qp JOIN partidos p ON p.id=qp.partido_id WHERE qp.quiniela_id=?""", (qid,))}
         nuevos = list(dict.fromkeys(datos.partidos))
-        if datos.estelar not in nuevos:
+        if datos.estelar is not None and datos.estelar not in nuevos:
             raise HTTPException(422, "El partido estelar debe estar entre los partidos de la quiniela.")
         quitar = [pid for pid in actuales if pid not in nuevos]
         agregar = [pid for pid in nuevos if pid not in actuales]
@@ -616,7 +617,10 @@ def _rutas(app: FastAPI):
             raise HTTPException(409, "Solo se pueden agregar partidos que no han empezado.")
         estelar_viejo = next((pid for pid, r in actuales.items() if r["es_estelar"]), None)
         cambia_estelar = datos.estelar != estelar_viejo
-        if cambia_estelar:
+        cambia_desempate = (estelar_viejo is None) != (datos.estelar is None)
+        if cambia_desempate and any(_ya_empezo(r, ahora) for r in actuales.values()):
+            raise HTTPException(409, "La quiniela ya arrancó: el desempate ya no se puede activar ni quitar.")
+        if cambia_estelar and datos.estelar is not None:
             if estelar_viejo is not None and _ya_empezo(actuales[estelar_viejo], ahora):
                 raise HTTPException(409, "El partido estelar actual ya empezó: ya no se puede cambiar.")
             nuevo_p = actuales.get(datos.estelar) or next(p for p in filas_nuevas if p["id"] == datos.estelar)
@@ -637,10 +641,13 @@ def _rutas(app: FastAPI):
             cambios.append(f"se agregó {p['local']} vs {p['visitante']}")
         if cambia_estelar:
             conn.execute("UPDATE quiniela_partidos SET es_estelar=0 WHERE quiniela_id=?", (qid,))
-            conn.execute("UPDATE quiniela_partidos SET es_estelar=1 WHERE quiniela_id=? AND partido_id=?", (qid, datos.estelar))
             conn.execute("DELETE FROM desempates WHERE quiniela_id=?", (qid,))
-            e = conn.execute("SELECT local, visitante FROM partidos WHERE id=?", (datos.estelar,)).fetchone()
-            cambios.append(f"nuevo partido estelar: {e[0]} vs {e[1]} (vuelve a poner tu marcador de desempate)")
+            if datos.estelar is None:
+                cambios.append("se quitó el desempate con partido estelar (si empatan en puntos, comparten el lugar)")
+            else:
+                conn.execute("UPDATE quiniela_partidos SET es_estelar=1 WHERE quiniela_id=? AND partido_id=?", (qid, datos.estelar))
+                e = conn.execute("SELECT local, visitante FROM partidos WHERE id=?", (datos.estelar,)).fetchone()
+                cambios.append(f"nuevo partido estelar: {e[0]} vs {e[1]} (vuelve a poner tu marcador de desempate)")
         # Reordenar por hora de inicio
         for i, (pid,) in enumerate(conn.execute("""SELECT qp.partido_id FROM quiniela_partidos qp JOIN partidos p ON p.id=qp.partido_id
                                                    WHERE qp.quiniela_id=? ORDER BY p.inicio_utc, p.id""", (qid,)).fetchall()):
@@ -772,7 +779,7 @@ def _rutas(app: FastAPI):
                LEFT JOIN participaciones pa ON pa.quiniela_id=po.quiniela_id AND pa.usuario_id=po.usuario_id
                WHERE po.quiniela_id=? ORDER BY po.posicion, u.nombre""", (qid,))]
         partidos = [dict(r) for r in conn.execute(
-            """SELECT p.id, p.estado, p.goles_local_90, p.goles_visitante_90 FROM quiniela_partidos qp
+            """SELECT p.id, p.estado, p.goles_local_90, p.goles_visitante_90, qp.es_estelar FROM quiniela_partidos qp
                JOIN partidos p ON p.id=qp.partido_id WHERE qp.quiniela_id=?""", (qid,))]
         estados = [p["estado"] for p in partidos]
         # Para leer mejor la tabla (5/12/2026): puntos que van sumando en vivo y hasta cuántos puede llegar cada quien.
@@ -792,6 +799,7 @@ def _rutas(app: FastAPI):
         ve_pozo = es_admin or _participa(conn, qid, u["id"])
         return {"quiniela": {"id": qid, "nombre": q["nombre"], "estado": q["estado"]},
                 "pozo": _pozo(conn, q, es_admin) if ve_pozo else None,
+                "con_desempate": any(p["es_estelar"] for p in partidos),
                 "terminados": sum(e == "final" for e in estados), "en_juego": sum(e == "en_juego" for e in estados),
                 "total": len(estados), "provisional": any(f["provisional"] for f in filas) if filas else True,
                 "filas": filas}

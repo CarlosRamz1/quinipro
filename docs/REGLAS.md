@@ -7,7 +7,10 @@
 - Cuenta el **resultado a los 90 minutos** (más el tiempo agregado). Prórroga y penales **no** cuentan.
 
 ## Partido estelar (desempate)
-- Cada quiniela tiene **un** partido marcado como estelar ⭐.
+- El desempate es **opcional** (switch "Desempate con partido estelar" al armar la quiniela). Sin desempate,
+  quienes empaten en puntos comparten el lugar. Se puede activar o quitar al editar mientras no haya empezado
+  ningún partido de la quiniela.
+- Con desempate, la quiniela tiene **un** partido marcado como estelar ⭐.
 - Además de su L/E/V, cada jugador pone el **marcador** de ese partido.
 - Orden de la tabla:
   1. Más puntos.
