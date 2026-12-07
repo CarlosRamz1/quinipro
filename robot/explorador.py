@@ -24,8 +24,15 @@ def explorar(conn, dias: int = 10, codigos=None, descargador=espn.descargar,
         comps = [c for c in comps if c["codigo"] in codigos]
     else:
         # Ligas sin partidos próximos: basta una revisión al día (menos consultas a ESPN).
+        # Excepción (7/12/2026): si la liga jugó en los últimos 7 días sigue en temporada (liguilla, final) y ESPN
+        # puede publicar el siguiente partido de último momento: se revisa con la frecuencia normal.
         hace_un_dia = a_iso(ahora - timedelta(hours=23))
-        comps = [c for c in comps if c["activa"] or not c["actualizado_utc"] or c["actualizado_utc"] < hace_un_dia]
+        hace_7_dias = a_iso(ahora - timedelta(days=7))
+        recientes = {r[0] for r in conn.execute(
+            "SELECT DISTINCT competicion FROM partidos WHERE inicio_utc >= ? AND inicio_utc <= ?",
+            (hace_7_dias, a_iso(ahora)))}
+        comps = [c for c in comps if c["activa"] or c["codigo"] in recientes
+                 or not c["actualizado_utc"] or c["actualizado_utc"] < hace_un_dia]
 
     resumen = []
     for c in comps:

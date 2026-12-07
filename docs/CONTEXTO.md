@@ -23,7 +23,7 @@ y resultados que llegan solos.
   `C:\Users\carl-\OneDrive\Documentos\AUTOMATA\QUINIELA`.
 - **Diseño de referencia:** lienzo de Claude Design "Quiniela · Diseño de pantallas"
   (https://claude.ai/artifact/C6WTV2xMZxZMv7gjBo2puC): Entrada, Jornada, Partido en vivo, Tabla, Admin y logo.
-- **Pruebas:** 43 automáticas (`python -m unittest -v`), incluyen datos reales de ESPN del 26/11/2026.
+- **Pruebas:** 44 automáticas (`python -m unittest -v`), incluyen datos reales de ESPN del 26/11/2026.
 
 ### Funciona hoy
 - Entrada por **enlace de invitación** + nombre (sin contraseñas; sesión con token, en BD solo el hash).
@@ -171,6 +171,9 @@ La base local va en `%LOCALAPPDATA%\QuiniPro\quiniela.db` (fuera de OneDrive a p
   marcador. El robot pide el mismo partido varias veces (hoy y por fecha) y la última copia, atrasada, pisaba a la
   buena. Ahora `espn.juntar()` se queda con la versión más avanzada (estado y goles) y al servidor alterno se le pide
   copia fresca (`&_=` cada 30 s) para no recibir lo guardado en caché.
+- **Liga MX sin la final (7/12/2026):** terminó la semifinal, ESPN aún no publicaba la final, el robot marcó la
+  liga inactiva y la dejó para dentro de 23 h. Ahora una liga que jugó en los últimos 7 días se revisa cada 6 h
+  aunque esté inactiva (liguillas, finales, partidos publicados de último momento).
 
 ## 7. Diseño (sistema visual)
 

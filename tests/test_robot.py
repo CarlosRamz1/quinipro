@@ -234,6 +234,18 @@ class TestMenosConsultas(unittest.TestCase):
         self.assertNotIn("ita.1", llamadas)   # revisada hace poco y sin partidos: se salta
         self.assertIn("ger.1", llamadas)      # sin revisar hace más de un día: sí se revisa
 
+    def test_liga_que_jugo_hace_poco_se_sigue_revisando(self):
+        """7/12/2026: terminó la semifinal, ESPN aún no publicaba la final y la Liga MX se quedó un día sin revisar."""
+        llamadas = []
+        def desc(codigo, dia=None, **k):
+            llamadas.append(codigo)
+            return {"leagues": [], "events": []}
+        self.conn.execute("UPDATE competiciones SET activa=0")   # todas inactivas y revisadas hace poco
+        self.conn.commit()
+        explorar(self.conn, dias=1, descargador=desc, resumidor=lambda *a, **k: {})
+        self.assertIn("mex.1", llamadas)      # jugó hace 30 min: se revisa aunque esté inactiva
+        self.assertNotIn("ita.1", llamadas)
+
 
 class TestRetrasos(unittest.TestCase):
     """5/12/2026: un pitazo retrasado anulaba el partido para todos."""
