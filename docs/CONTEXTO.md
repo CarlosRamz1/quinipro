@@ -200,3 +200,5 @@ La base local va en `%LOCALAPPDATA%\QuiniPro\quiniela.db` (fuera de OneDrive a p
 4. **APK de Android** (Trusted Web Activity) con Android Studio; opcional, la PWA ya se instala.
 5. Fútbol americano (ESPN tiene NFL con el mismo formato; en NFL casi no hay empates → solo L/V).
 6. Logo definitivo (por ahora se usa el provisional QP en Kanit itálica).
+- **Pozo acumulado (propuesto 8/12/2026, pendiente):** switch al armar/editar; la app sugiere el pozo de la
+  quiniela anterior y el admin lo corrige; se muestra desglosado en Jornada, Tabla e invitación.
